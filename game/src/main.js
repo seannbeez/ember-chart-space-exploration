@@ -13,6 +13,7 @@ import { createAudio, playThrust, playScanPing, playDiscovery, playLanding, play
 import { createInput } from "./input.js";
 import { VIEW, playRect, drawWorld, createParticles, spawnBurst, updateParticles } from "./renderer.js";
 import { drawHud } from "./hud.js";
+import { drawPage } from "./pages.js";
 import { createSectors, updateSectors, enforceSectorWalls, planetReachable, sectorOf, unlockHint } from "./sectors.js";
 import { applySailMode, otherMode, SAIL_MODES } from "./routes.js";
 
@@ -35,7 +36,7 @@ function createVoyage() {
     particles: createParticles(), callouts: [],
     waypoint: null, suggestion: null,
     hint: "", hintColor: "#7ae0c3", objective: "sail east, scan, land",
-    banner: null, popup: null, sectors: createSectors(), refitChoices: [], dockedName: "", dockCount: 0,
+    banner: null, popup: null, page: null, sectors: createSectors(), refitChoices: [], dockedName: "", dockCount: 0,
     end: null, time: 0, thrustSoundAt: 0, lastDiscovery: "",
   };
 }
@@ -221,15 +222,16 @@ function pickRefit(index) {
 }
 
 function onClick(nx, ny) {
+  if (state.page) { state.page = null; return; }
   if (state.mode === "title") { startVoyage(); return; }
   if (state.mode === "end") { startVoyage(); return; }
   const px = nx * VIEW.w, py = ny * VIEW.h;
   if (state.mode === "refit") {
-    const cx = VIEW.left + (VIEW.w - VIEW.left - VIEW.right) / 2;
-    const cardW = 252, gap = 22, totalW = cardW * 3 + gap * 2;
+    const cx = VIEW.w / 2;
+    const cardW = 330, gap = 28, totalW = cardW * 3 + gap * 2;
     for (let i = 0; i < state.refitChoices.length; i++) {
       const x = cx - totalW / 2 + i * (cardW + gap);
-      if (px >= x && px <= x + cardW && py >= 248 && py <= 532) { pickRefit(i); return; }
+      if (px >= x && px <= x + cardW && py >= 190 && py <= 590) { pickRefit(i); return; }
     }
     return;
   }
@@ -266,7 +268,7 @@ function update(dt) {
     state.camera.y += (760 - state.camera.y) * dt * 0.6;
     return;
   }
-  if (state.mode !== "play") return;
+  if (state.mode !== "play" || state.page) return;
   const events = [];
   updateShip(state.ship, input, state.res, dt, events);
   const wall = enforceSectorWalls(state.sectors, state.ship);
@@ -343,6 +345,7 @@ function draw() {
     (canvas.width - VIEW.w * scale) / 2, (canvas.height - VIEW.h * scale) / 2);
   drawWorld(ctx, state, state.time);
   drawHud(ctx, state, state.time);
+  if (state.page) drawPage(ctx, state);
 }
 
 let last = performance.now();
@@ -366,7 +369,15 @@ input = createInput(canvas, {
   },
   onConfirm: () => { if (state.mode === "title" || state.mode === "end") startVoyage(); },
   onPick: pickRefit,
-  onRestart: () => { if (state.mode === "end") startVoyage(); },
+  onRestart: () => {
+    if (state.mode === "end") startVoyage();
+    else if (state.mode === "play") state.page = state.page === "report" ? null : "report";
+  },
+  onPage: (page) => {
+    if (state.mode !== "play") return;
+    state.page = state.page === page ? null : page;
+  },
+  onClosePage: () => { state.page = null; },
   onClick,
 });
 
@@ -485,6 +496,10 @@ function applyShotPreset(name) {
       "5/8 worlds · chain x5 · Gate needs 3 more", "#ffd166");
     spawnBurst(state.particles, 1900, 400, "#ffd166", 52, 190);
     for (let i = 0; i < 22; i++) state.ship.trail.push({ x: 1985 - i * 9, y: 470 - i * 6, life: 1 - i / 26 });
+  } else if (name === "atlas" || name === "codex" || name === "report") {
+    applyShotPreset("cover");
+    state.popup = null;
+    state.page = name;
   } else if (name === "refit") {
     const chart = presetVoyage();
     chart("brine", 60); chart("cinder", 140); chart("pale", 240); chart("verdigris", 520);

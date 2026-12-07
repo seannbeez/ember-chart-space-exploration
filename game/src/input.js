@@ -24,6 +24,9 @@ export function createInput(canvas, hooks) {
     if (e.code === "Digit2") hooks.onPick(1);
     if (e.code === "Digit3") hooks.onPick(2);
     if (e.code === "KeyR" && !e.repeat) hooks.onRestart();
+    if (e.code === "KeyT" && !e.repeat && hooks.onPage) hooks.onPage("atlas");
+    if (e.code === "KeyC" && !e.repeat && hooks.onPage) hooks.onPage("codex");
+    if (e.code === "Escape" && hooks.onClosePage) hooks.onClosePage();
   });
   window.addEventListener("keyup", (e) => {
     if (keyMap[e.code]) input[keyMap[e.code]] = false;

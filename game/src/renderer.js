@@ -8,7 +8,7 @@ import { routeFuelCost, routeSolsCost } from "./fuel.js";
 import { SECTORS, sectorOpen, unlockHint } from "./sectors.js";
 import { routeOptions } from "./routes.js";
 
-export const VIEW = { w: 1280, h: 800, left: 216, right: 256, top: 106, bottom: 54 };
+export const VIEW = { w: 1280, h: 800, left: 260, right: 300, top: 118, bottom: 72 };
 export function playRect() {
   return { x: VIEW.left, y: VIEW.top, w: VIEW.w - VIEW.left - VIEW.right, h: VIEW.h - VIEW.top - VIEW.bottom };
 }
@@ -111,18 +111,19 @@ function drawSectors(ctx, state, toScreen, rect) {
       ctx.setLineDash([]);
     }
     // sector economics label, pinned inside the visible slice
-    ctx.font = "900 15px Georgia, serif";
+    ctx.font = "900 20px Georgia, serif";
     const headW = ctx.measureText(open ? `${sector.name} — ${sector.tag}` : `🔒 ${sector.name} LOCKED`).width;
     if (x1 - x0 < headW + 16) continue;
     const lx = Math.max(x0 + headW / 2 + 8, Math.min(x1 - headW / 2 - 8, (x0 + x1) / 2));
     ctx.textAlign = "center";
     ctx.lineWidth = 5; ctx.strokeStyle = "rgba(8,22,29,0.9)";
-    const head = open ? `${sector.name} — ${sector.tag}` : `🔒 ${sector.name} LOCKED`;
-    ctx.strokeText(head, lx, rect.y + rect.h - 30);
+    if (open) continue;
+    const head = `🔒 ${sector.name} LOCKED`;
+    ctx.strokeText(head, lx, rect.y + rect.h - 62);
     ctx.fillStyle = open ? sector.color : "#ffb340";
-    ctx.fillText(head, lx, rect.y + rect.h - 30);
+    ctx.fillText(head, lx, rect.y + rect.h - 62);
     if (!open) {
-      ctx.font = "800 14.5px Georgia, serif";
+      ctx.font = "800 20px Georgia, serif";
       ctx.strokeText(unlockHint(sector), lx, rect.y + rect.h - 13);
       ctx.fillStyle = "#fff6da";
       ctx.fillText(unlockHint(sector), lx, rect.y + rect.h - 13);
@@ -140,7 +141,7 @@ function drawWinds(ctx, toScreen, time) {
     ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = "rgba(159,216,255,0.75)";
-    ctx.font = "700 13px Georgia, serif"; ctx.textAlign = "center";
+    ctx.font = "700 20px Georgia, serif"; ctx.textAlign = "center";
     ctx.fillText(w.label, (a.x + b.x) / 2, a.y - 10);
     ctx.setLineDash([14, 18]);
   }
@@ -171,8 +172,8 @@ function drawAsteroids(ctx, toScreen) {
       ctx.strokeStyle = "rgba(30,20,10,0.55)"; ctx.lineWidth = 1.5; ctx.stroke();
     }
     ctx.fillStyle = "rgba(255,160,120,0.9)";
-    ctx.font = "700 12px Georgia, serif"; ctx.textAlign = "center";
-    ctx.fillText("ASTEROID FIELD — SLOW OR SCRAPE", c.x, c.y - field.r - 8);
+    ctx.font = "700 20px Georgia, serif"; ctx.textAlign = "center";
+    ctx.fillText("ASTEROID FIELD", Math.max(playRect().x + 120, Math.min(playRect().x + playRect().w - 120, c.x)), c.y - field.r - 8);
     ctx.restore();
   }
 }
@@ -196,10 +197,10 @@ function drawRoute(ctx, state, toScreen) {
   ctx.setLineDash([]);
   ctx.beginPath(); ctx.arc(b.x, b.y, 16, 0, Math.PI * 2);
   ctx.strokeStyle = afford ? "#ffd166" : "#ff5a46"; ctx.lineWidth = 4; ctx.stroke();
-  const mx = a.x + (b.x - a.x) * 0.34 - 56, my = a.y + (b.y - a.y) * 0.34;
+  const mx = a.x + 54, my = a.y + 118;
   const fast = `⚡FAST  FUEL ${opts.fast.fuel} · ${opts.fast.sols} SOLS`;
   const drift = `DRIFT  FUEL ${opts.drift.fuel} · ${opts.drift.sols} SOLS`;
-  ctx.font = "900 16.5px Georgia, serif";
+  ctx.font = "900 20px Georgia, serif";
   const w = Math.max(ctx.measureText(fast).width, ctx.measureText(drift).width) + 30;
   ctx.fillStyle = "rgba(8,22,29,0.94)";
   roundRect(ctx, mx - w / 2, my - 62, w, 56, 10); ctx.fill();
@@ -226,9 +227,9 @@ function drawGate(ctx, state, toScreen, time) {
   g.addColorStop(0, ready ? "rgba(255,220,140,0.5)" : "rgba(255,220,140,0.16)");
   g.addColorStop(1, "rgba(255,220,140,0)");
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c.x, c.y, GATE.r, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#ffe9a8"; ctx.font = "800 19px Georgia, serif"; ctx.textAlign = "center";
+  ctx.fillStyle = "#ffe9a8"; ctx.font = "800 20px Georgia, serif"; ctx.textAlign = "center";
   ctx.fillText("LANTERN GATE", c.x, c.y - GATE.r - 16);
-  ctx.font = "700 14px Georgia, serif";
+  ctx.font = "700 20px Georgia, serif";
   ctx.fillStyle = ready ? "#ffd166" : "#cfe8ef";
   ctx.fillText(ready ? "OPEN — FLY THROUGH" : `NEEDS ${state.res.chartsNeeded} CHARTS (${state.res.charts}/${state.res.chartsNeeded})`, c.x, c.y + GATE.r + 24);
   ctx.restore();
@@ -240,9 +241,9 @@ function drawHome(ctx, toScreen, time) {
   ctx.strokeStyle = "#f2c14e"; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.arc(c.x, c.y, 40, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = "#8a6420"; ctx.beginPath(); ctx.arc(c.x, c.y, 34, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#fff6da"; ctx.font = "800 15px Georgia, serif"; ctx.textAlign = "center";
+  ctx.fillStyle = "#fff6da"; ctx.font = "800 20px Georgia, serif"; ctx.textAlign = "center";
   ctx.fillText("PORT", c.x, c.y - 2); ctx.fillText("SAFFRON", c.x, c.y + 16);
-  ctx.fillStyle = "#ffe9a8"; ctx.font = "700 13px Georgia, serif";
+  ctx.fillStyle = "#ffe9a8"; ctx.font = "700 20px Georgia, serif";
   ctx.fillText("dock: fuel + refit", c.x, c.y + 62);
   ctx.restore();
 }
@@ -282,7 +283,7 @@ export function drawPlanet(ctx, state, planet, toScreen, time) {
   const trait = TRAITS[planet.trait];
   const stateLine = charted ? "CHARTED ✓" : known ? trait.label : `${tierLabel(planet.tier)} · ${planet.science} sci · ?`;
   const label = `${planet.name.toUpperCase()} · ${stateLine}`;
-  ctx.font = "900 15.5px Georgia, serif";
+  ctx.font = "900 20px Georgia, serif";
   const w = ctx.measureText(label).width + 24;
   const lx = Math.max(rect.x + 6, Math.min(rect.x + rect.w - w - 6, c.x - w / 2));
   const ly = Math.min(rect.y + rect.h - 36, c.y + planet.r + 12);
@@ -482,7 +483,7 @@ export function drawShip(ctx, state, toScreen, time) {
   ctx.restore();
   // name tag
   ctx.save();
-  ctx.font = "800 14px Georgia, serif"; ctx.textAlign = "center";
+  ctx.font = "800 20px Georgia, serif"; ctx.textAlign = "center";
   ctx.fillStyle = "rgba(8,22,29,0.85)";
   const label = "EMBER MOTH";
   const w = ctx.measureText(label).width + 18;
@@ -503,7 +504,7 @@ function drawCallouts(ctx, state, toScreen) {
     ctx.fillStyle = call.color || "#ffd166";
     ctx.fillText(call.text, s.x, s.y);
     if (call.sub) {
-      ctx.font = "800 17px Georgia, serif";
+      ctx.font = "800 20px Georgia, serif";
       ctx.lineWidth = 5; ctx.strokeText(call.sub, s.x, s.y + 26);
       ctx.fillStyle = "#fff6da"; ctx.fillText(call.sub, s.x, s.y + 26);
     }
