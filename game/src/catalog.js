@@ -1,8 +1,5 @@
-// catalog.js — the whole chart in data: 9 systems, 52 named worlds and
-// 125 named discoveries. The 12 great worlds are sailed to and charted;
-// every world carries named finds that scanning and landing reveal in the
-// Codex, locked until their world is known. Footer, Atlas, Codex and the
-// Expedition Report all count from this one catalogue.
+// catalog.js — the whole chart in data: 9 systems, 52 worlds, 125 named
+// discoveries. Footer, Atlas, Codex and Report all count from here.
 
 import { PLANETS } from "./planets.js";
 
@@ -64,9 +61,8 @@ const FIND_KINDS = [
   ["Velvet Storm", "a storm slow enough to sail"],
 ];
 
-// Every find gets its own field note: kind phrase + one of 13 middle
-// clauses + one of 10 closing clauses. The (middle, closing) pair is
-// unique for all 125 finds (13 x 10 = 130 pairs), so no two notes repeat.
+// Field notes: kind phrase + middle + closing clause; the (middle,
+// closing) pair is unique for all 125 finds, so no two notes repeat.
 const NOTE_MID = ["salt on the wind", "amber dust below", "a note in the keel",
   "charts disagree", "the crew fell quiet", "warm rain falling", "old footprints",
   "a smell of cedar", "sideways tides", "bells underneath", "noon light bending",
@@ -114,9 +110,7 @@ export function footerLine() {
   return `${s.systems} systems · ${s.worlds} worlds · ${s.discoveries} discoveries · ${s.sectors} sectors`;
 }
 
-// A find is revealed once its great world is scanned; minor-world finds
-// reveal with their sector's great worlds charted. Locked finds stay named
-// only as ??? in the Codex.
+// A find is revealed once its world is scanned; locked finds show as ???.
 export function discoveryState(find, known, charted, sectors) {
   if (known.has(find.worldId) || charted.has(find.worldId)) return "revealed";
   if (find.sector === "inner") return "rumoured";

@@ -1,6 +1,5 @@
 // ship.js — the Ember Moth: thrust you can see, drift you must respect.
-// Velocity persists (no arcade grip), braking costs fuel, big worlds pull,
-// solar wind pushes, asteroid fields scrape the hull if you rush them.
+// Braking costs fuel, giants pull, wind pushes, asteroids scrape.
 
 import { ASTEROIDS, WINDS, PLANETS } from "./planets.js";
 import { burnThrust, burnBrake, damageHull } from "./fuel.js";
@@ -8,7 +7,7 @@ import { burnThrust, burnBrake, damageHull } from "./fuel.js";
 export function createShip(home) {
   return {
     x: home.x + 90, y: home.y - 40, vx: 0, vy: 0,
-    angle: -0.4, thrusting: false, braking: false, boosting: false,
+    angle: -0.4, thrusting: false, braking: false, boosting: false, thrustLevel: 0,
     trail: [], scrapeCooldown: 0, landedAt: null,
   };
 }
@@ -22,6 +21,8 @@ export function updateShip(ship, input, res, dt, events) {
   if (input.down) ay += 1;
   ship.thrusting = (ax !== 0 || ay !== 0) && res.fuel > 0;
   ship.boosting = ship.thrusting && input.boost;
+  const plumeTarget = ship.thrusting ? (ship.boosting ? 1 : 0.62) : 0;
+  ship.thrustLevel += (plumeTarget - (ship.thrustLevel || 0)) * Math.min(1, dt * 7);
   if (ship.thrusting) {
     const len = Math.hypot(ax, ay) || 1;
     const power = accel * (ship.boosting ? 1.8 : 1);

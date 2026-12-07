@@ -1,7 +1,5 @@
-// pages.js — three dense chart-table pages the captain can open any time:
-// Star Atlas (route costs), Codex (every named discovery, locked or found)
-// and Expedition Report (score breakdown). T / C / R open, Esc or click
-// closes. Every number is counted live from catalog.js and the run state.
+// pages.js — Star Atlas, Codex and Expedition Report (T / C / R open,
+// Esc or click closes). Every number counted live from the catalogue.
 
 import { VIEW, roundRect } from "./renderer.js";
 import { PLANETS, TRAITS } from "./planets.js";
@@ -14,9 +12,9 @@ const TEAL = "#7ae0c3", CORAL = "#ff7a59", SKY = "#9fd8ff";
 
 function pageFrame(ctx, title, subtitle) {
   ctx.save();
-  ctx.fillStyle = "rgba(2,8,12,0.95)";
+  ctx.fillStyle = "rgba(2,6,16,0.95)";
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  ctx.fillStyle = "rgba(5,17,24,0.99)";
+  ctx.fillStyle = "rgba(4,16,30,0.99)";
   roundRect(ctx, 36, 30, VIEW.w - 72, VIEW.h - 60, 16); ctx.fill();
   ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.stroke();
   ctx.textAlign = "left";

@@ -1,8 +1,9 @@
-<!-- EMBER CHART: captain the survey brig Ember Moth across a hand-drawn star chart.
-     Twist: discoveries open locked sectors, and every route is priced two ways - fast burn or drift sail.
-     Win: chart 8 worlds and reach the Lantern Gate before the Veil closes; lose to empty tanks, a broken hull, or time.
-     Files: ship.js thrust/drift, fuel.js resources, routes.js fuel-vs-time, sectors.js locked sectors,
-     scanner.js scans, planets.js worlds, catalog.js 52 worlds/125 finds, pages.js atlas/codex/report, hud.js HUD. -->
+<!-- EMBER CHART: captain the survey brig Ember Moth across a gold-ink star chart.
+     Twist: discoveries open locked sectors, every route is priced two ways (fast burn or drift sail),
+     and landing rolls a rover onto the surface to gather samples for science.
+     Win: chart 8 worlds and reach the Lantern Gate before the Veil closes; lose to empty tanks, hull, or time.
+     Files: planet-renderer.js painted worlds, nebula-backdrop.js sky, ship-plume.js thrust plume,
+     route-planner.js priced lanes, surface-rover.js landing + rover, discovery-popup.js toast + codex card. -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -10,13 +11,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ember Chart — chart 8 worlds, reach the Lantern Gate</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #08161d; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04101f; }
   #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
   #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Ember Chart: fly the Ember Moth with W A S D, scan planets with E, land with F, chart eight worlds and reach the Lantern Gate before the Veil closes"></canvas>
+<canvas id="game" aria-label="Ember Chart: fly the Ember Moth with W A S D, scan planets with E, land with F and drive the rover to gather samples, chart eight worlds and reach the Lantern Gate before the Veil closes"></canvas>
 <p id="status" role="status" aria-live="polite"></p>
 <script type="module" src="./src/main.js"></script>
 </body>

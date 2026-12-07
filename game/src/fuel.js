@@ -1,7 +1,5 @@
-// fuel.js — coupled resources. Fuel, sols (time), hull, scan charge and cargo
-// all trade against each other: thrust burns fuel, braking burns more, a scan
-// spends charge and sols, landing spends sols and may cost hull. No stat is
-// decorative; every number here is read by ship, scanner, refit and the HUD.
+// fuel.js — coupled resources: fuel, sols, hull, scan charge and cargo
+// all trade against each other; no stat is decorative.
 
 export function createResources() {
   return {
@@ -9,7 +7,7 @@ export function createResources() {
     hull: 100, hullMax: 100,
     sols: 240, solsMax: 240,          // the Veil closes at 0
     scanCharge: 100, scanMax: 100,
-    science: 0, charts: 0, chartsNeeded: 8,
+    science: 0, charts: 0, chartsNeeded: 8, samples: 0,
     cargoValue: 1,                     // refit multiplier on science
     burnRate: 1,                       // refit multiplier on thrust fuel
     scanRange: 340, scanRegen: 9,      // px, charge per second

@@ -1,7 +1,6 @@
-// main.js — Ember Chart boot and voyage logic: title attract mode, sailing,
-// scanning, landing, docking refits, win at the Lantern Gate, three ways to
-// lose, and deterministic shot presets (?shot=cover|chart|refit|end) that set
-// real game states for screenshots.
+// main.js — boot and voyage logic: title, sailing, scanning, landing
+// into a drivable surface, refits, win/lose, and shot presets that set
+// real game states (?shot=cover|system-map|surface|discovery).
 
 import { PLANETS, GATE, HOME, TRAITS, nearestPlanet, distance, planetById } from "./planets.js";
 import { createResources, tickResources, gradeRun, damageHull, repairHull, addFuel } from "./fuel.js";
@@ -16,6 +15,9 @@ import { drawHud } from "./hud.js";
 import { drawPage } from "./pages.js";
 import { createSectors, updateSectors, enforceSectorWalls, planetReachable, sectorOf, unlockHint } from "./sectors.js";
 import { applySailMode, otherMode, SAIL_MODES } from "./routes.js";
+import { createSurface, updateRover, collectSamples, sampleScience, nearestSample, liftOffSurface, drawSurfaceScene } from "./surface-rover.js";
+import { DISCOVERIES } from "./catalog.js";
+import { createRipples } from "./scanner.js";
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -37,6 +39,8 @@ function createVoyage() {
     waypoint: null, suggestion: null,
     hint: "", hintColor: "#7ae0c3", objective: "sail east, scan, land",
     banner: null, popup: null, page: null, sectors: createSectors(), refitChoices: [], dockedName: "", dockCount: 0,
+    surface: null, sampledPlanets: new Set(), bloom: null, shake: { mag: 0, life: 0 },
+    codexFind: null, codexPanel: false,
     end: null, time: 0, thrustSoundAt: 0, lastDiscovery: "",
   };
 }
@@ -44,6 +48,15 @@ function createVoyage() {
 function announce(text) { if (statusEl) statusEl.textContent = text; }
 function banner(text, sub, color) { state.banner = { text, sub, color, life: 2.6 }; }
 function popup(title, detail, sub, color) { state.popup = { title, detail, sub, color, life: 4.2 }; }
+function addShake(mag) { state.shake = { mag, life: 1 }; }
+function discoveryMoment(planet, color, big) {
+  state.bloom = { x: planet.x, y: planet.y, r: planet.r, color, life: 1.6, planetId: planet.id };
+  const finds = DISCOVERIES.filter((f) => f.worldId === planet.id)
+    .sort((a, b) => b.science - a.science);
+  state.codexFind = finds[0] || null;
+  state.codexPanel = Boolean(state.codexFind);
+  if (big) addShake(6);
+}
 function checkSectorUnlocks() {
   for (const sector of updateSectors(state.sectors, state.log, state.res)) {
     popup(`✦ ${sector.name} OPEN`, `The Veil wall falls — ${sector.tag.toLowerCase()} worlds are reachable.`,
@@ -111,6 +124,16 @@ function checkEndings() {
 }
 
 function doScan() {
+  if (state.mode === "surface" && state.surface) {
+    state.surface.scanPulse = 1;
+    playScanPing(state.audio);
+    const near = nearestSample(state.surface);
+    state.hint = near
+      ? `pulse: ${near.kind} ${Math.round(Math.abs(near.x - state.surface.rover.x))} ${near.x > state.surface.rover.x ? "east" : "west"}`
+      : "pulse: no samples left — F lifts off";
+    state.hintColor = "#7ae0c3";
+    return;
+  }
   if (state.mode !== "play") return;
   const result = startScan(state.scanner, state.ship, state.res, PLANETS, state.known);
   if (result.ok) {
@@ -130,24 +153,24 @@ function landOn(planet) {
     banner(`${sector.name} LOCKED`, unlockHint(sector), "#ffb340");
     state.hint = `${sector.name} locked — ${unlockHint(sector)}`;
     state.hintColor = "#ffb340";
-    return;
+    return "locked";
   }
   res.sols = Math.max(0, res.sols - 4);
   state.ship.vx *= 0.25; state.ship.vy *= 0.25;
   playLanding(state.audio);
-  if (planet.station || planet.id === "kite") { dock(planet.name); return; }
+  if (planet.station || planet.id === "kite") { dock(planet.name); return "dock"; }
   if (state.charted.has(planet.id)) {
     const gained = addFuel(res, 8);
     addLogEntry(state.log, "REVISITED", planet.name, `+${Math.round(gained)} fuel skimmed`, "#9fd8ff");
     callout(planet.x, planet.y - planet.r - 30, planet.name.toUpperCase(), `+${Math.round(gained)} fuel`, "#9fd8ff");
-    return;
+    return "revisit";
   }
   const trait = TRAITS[planet.trait];
   if (planet.trait === "vault" && state.log.chain < 3) {
     addLogEntry(state.log, "SEALED", planet.name, "vault needs survey chain x3 — chart elsewhere first", "#ffc46b");
     banner("SEALED VAULT", "build survey chain x3, then return", "#ffc46b");
     state.waypoint = null;
-    return;
+    return "sealed";
   }
   let science = planet.science;
   if (planet.trait === "ruins") science *= 2;
@@ -169,6 +192,7 @@ function landOn(planet) {
     const dealt = damageHull(res, 14);
     addLogEntry(state.log, "STORM", planet.name, `hull -${Math.round(dealt)} landing through glass rain`, "#ff7a59");
     playScrape(state.audio);
+    addShake(8);
   }
   spawnBurst(state.particles, planet.x, planet.y, trait.color, 46, 170);
   callout(planet.x, planet.y - planet.r - 36, `${planet.name.toUpperCase()} CHARTED`,
@@ -178,10 +202,11 @@ function landOn(planet) {
   popup(`✦ DISCOVERY — ${planet.name.toUpperCase()}`,
     `${trait.label}: +${science} science at chain x${usedChain}. ${trait.hint}.`,
     `${res.charts}/${res.chartsNeeded} worlds · next route repriced`, trait.color);
+  discoveryMoment(planet, trait.color, science >= 600);
   checkSectorUnlocks();
   playDiscovery(state.audio, usedChain);
-  state.waypoint = null;
   announce(`${planet.name} charted. ${res.charts} of ${res.chartsNeeded} worlds.`);
+  return "charted";
 }
 
 function dock(name) {
@@ -194,17 +219,56 @@ function dock(name) {
   announce(`Docked at ${name}. Pick a refit.`);
 }
 
+function enterSurface(planet) {
+  const spent = state.sampledPlanets.has(planet.id);
+  state.surface = createSurface(planet, { spent });
+  state.mode = "surface";
+  state.waypoint = planet;
+  state.objective = spent ? "field spent · F lift off" : `samples 0/${state.surface.samples.length} · F lift off`;
+  state.hint = spent ? "samples spent — WASD drive · F lift off" : "WASD drive rover · gather samples · F lift off";
+  state.hintColor = "#7ae0c3";
+  announce(`Landed on ${planet.name}. Drive the rover with W A S D, gather samples, press F to lift off.`);
+}
+
+function liftOff() {
+  if (state.mode !== "surface" || !state.surface) return;
+  const planet = state.surface.planet;
+  const summary = liftOffSurface(state.surface, state.ship, state.res);
+  state.sampledPlanets.add(planet.id);
+  state.surface = null;
+  state.mode = "play";
+  state.waypoint = null;
+  state.camera.x = state.ship.x; state.camera.y = state.ship.y;
+  addLogEntry(state.log, "LIFT-OFF", planet.name,
+    `${summary.collected}/${summary.total} samples · +${summary.science} science`, "#7ae0c3");
+  banner("BACK IN ORBIT", summary.collected
+    ? `${summary.collected} samples aboard — +${summary.science} science`
+    : "no samples gathered — the field waits", "#7ae0c3");
+  playLanding(state.audio);
+  addShake(3);
+  announce(`Lifted off ${planet.name} with ${summary.collected} samples.`);
+}
+
 function doLand() {
+  if (state.mode === "surface") { liftOff(); return; }
   if (state.mode !== "play") return;
   if (distance(state.ship, HOME) < 120) { dock(HOME.name); return; }
   const near = nearestPlanet(state.ship, PLANETS);
   if (near.planet && near.surfaceDistance < 95) {
-    if (shipSpeed(state.ship) > 215) {
+    const speed = shipSpeed(state.ship);
+    if (speed > 215) {
       state.hint = "too fast to land — brake with SPACE";
       state.hintColor = "#ff7a59";
       return;
     }
-    landOn(near.planet);
+    if (speed > 165) { // hard landing: hull pays, screen shakes
+      const dealt = damageHull(state.res, 5);
+      addShake(7);
+      playScrape(state.audio);
+      callout(state.ship.x, state.ship.y - 60, "HARD LANDING", `-${Math.round(dealt)} hull · brake earlier`, "#ff7a59");
+    }
+    const result = landOn(near.planet);
+    if (result === "charted" || result === "revisit") enterSurface(near.planet);
   } else {
     state.hint = "no world in landing range";
     state.hintColor = "#ff7a59";
@@ -237,6 +301,12 @@ function onClick(nx, ny) {
   }
   const rect = playRect();
   if (px < rect.x || px > rect.x + rect.w || py < rect.y || py > rect.y + rect.h) return;
+  if (state.mode === "surface" && state.surface) {
+    state.surface.rover.targetX = Math.max(52, Math.min(676, px - rect.x));
+    state.hint = "rover rolling to mark";
+    state.hintColor = "#7ae0c3";
+    return;
+  }
   const zoom = state.camera.zoom || 1;
   const worldX = state.camera.x + (px - (rect.x + rect.w / 2)) / zoom;
   const worldY = state.camera.y + (py - (rect.y + rect.h / 2)) / zoom;
@@ -255,7 +325,12 @@ function onClick(nx, ny) {
 function update(dt) {
   state.time += dt;
   if (state.banner) state.banner.life -= dt;
-  if (state.popup) { state.popup.life -= dt; if (state.popup.life <= 0) state.popup = null; }
+  if (state.popup) {
+    state.popup.life -= dt;
+    if (state.popup.life <= 0) { state.popup = null; state.codexPanel = false; }
+  }
+  if (state.bloom) { state.bloom.life -= dt * 0.55; if (state.bloom.life <= 0) state.bloom = null; }
+  if (state.shake.life > 0) state.shake.life -= dt * 1.9;
   for (const c of state.callouts) c.life -= dt * 0.55;
   state.callouts = state.callouts.filter((c) => c.life > 0);
   state.particles = updateParticles(state.particles, dt);
@@ -267,6 +342,31 @@ function update(dt) {
     state.ship.thrusting = Math.sin(state.time * 2.2) > 0.2;
     state.camera.x += (760 - state.camera.x) * dt * 0.6;
     state.camera.y += (760 - state.camera.y) * dt * 0.6;
+    return;
+  }
+  if (state.mode === "surface" && state.surface && !state.page) {
+    updateRover(state.surface, input, dt);
+    for (const sample of collectSamples(state.surface)) {
+      const gained = sampleScience(sample, state.res);
+      state.res.science += gained;
+      state.res.samples += 1;
+      state.surface.scienceGained += gained;
+      addLogEntry(state.log, "SAMPLE", state.surface.planet.name,
+        `${sample.kind} +${gained} science`, "#ffd166");
+      popup(`✦ SAMPLE — ${sample.kind}`,
+        `+${gained} science aboard. ${state.surface.collected} of ${state.surface.samples.length} samples gathered.`,
+        "WASD drive · F lifts off when ready", "#ffd166");
+      state.codexPanel = false;
+      playDiscovery(state.audio, 2);
+      addShake(2.5);
+      announce(`${sample.kind} collected, plus ${gained} science.`);
+    }
+    const left = state.surface.samples.filter((sm) => !sm.taken).length;
+    state.objective = left ? `samples ${state.surface.collected}/${state.surface.samples.length} · F lift off`
+      : "field clear · F lift off";
+    state.res.sols = Math.max(0, state.res.sols - dt * 0.35);
+    state.res.scanCharge = Math.min(state.res.scanMax, state.res.scanCharge + state.res.scanRegen * dt);
+    if (state.res.sols <= 0) checkEndings();
     return;
   }
   if (state.mode !== "play" || state.page) return;
@@ -291,6 +391,7 @@ function update(dt) {
     }
     if (event.type === "scrape") {
       playScrape(state.audio);
+      addShake(6);
       breakChain(state.log, "asteroid scrape");
       callout(state.ship.x, state.ship.y - 60, "HULL SCRAPED", `-${Math.round(event.dealt)} hull · chain lost`, "#ff7a59");
       spawnBurst(state.particles, state.ship.x, state.ship.y, "#ff7a59", 22, 150);
@@ -304,6 +405,7 @@ function update(dt) {
       `${trait.label} revealed. ${trait.hint} — the next route just changed.`,
       "scan answered · route rewritten", trait.color);
     spawnBurst(state.particles, revealed.x, revealed.y, trait.color, 30, 140);
+    discoveryMoment(revealed, trait.color, false);
     playDiscovery(state.audio, 1);
   }
   state.suggestion = suggestNextRoute(state.ship, state.res, PLANETS, state.charted, state.known, state.sectors);
@@ -340,11 +442,12 @@ fitCanvas();
 function draw() {
   const scale = Math.min(canvas.width / VIEW.w, canvas.height / VIEW.h);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = "#08161d";
+  ctx.fillStyle = "#04101f";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(scale, 0, 0, scale,
     (canvas.width - VIEW.w * scale) / 2, (canvas.height - VIEW.h * scale) / 2);
-  drawWorld(ctx, state, state.time);
+  if (state.mode === "surface" && state.surface) drawSurfaceScene(ctx, state, playRect(), state.time);
+  else drawWorld(ctx, state, state.time);
   drawHud(ctx, state, state.time);
   if (state.page) drawPage(ctx, state);
 }
@@ -363,12 +466,14 @@ input = createInput(canvas, {
   onLand: doLand,
   onMute: () => { state.hint = toggleMute(state.audio) ? "sound off" : "sound on"; },
   onZoom: () => {
+    if (state.mode === "surface") { state.hint = "zoom waits for orbit — F lifts off"; return; }
     state.camera.zoom = state.camera.zoom < 1 ? 1 : CHART_ZOOM;
     state.hint = state.camera.zoom < 1 ? "chart zoom — five worlds in frame (Z)" : "sailing view (Z)";
     state.hintColor = "#9fd8ff";
     announce(state.hint);
   },
   onSailMode: () => {
+    if (state.mode === "surface") { state.hint = "sail mode waits for orbit — F lifts off"; return; }
     const mode = applySailMode(state.res, otherMode(state.res.sailMode));
     state.hint = `${mode.label} — ${mode.id === "fast" ? "fuel for sols" : "sols for fuel"} (Q)`;
     state.hintColor = mode.color;
@@ -378,10 +483,10 @@ input = createInput(canvas, {
   onPick: pickRefit,
   onRestart: () => {
     if (state.mode === "end") startVoyage();
-    else if (state.mode === "play") state.page = state.page === "report" ? null : "report";
+    else if (state.mode === "play" || state.mode === "surface") state.page = state.page === "report" ? null : "report";
   },
   onPage: (page) => {
-    if (state.mode !== "play") return;
+    if (state.mode !== "play" && state.mode !== "surface") return;
     state.page = state.page === page ? null : page;
   },
   onClosePage: () => { state.page = null; },
@@ -400,6 +505,19 @@ function presetVoyage() {
   return chart;
 }
 
+function presetBurst(cx, cy, colors, count, radius) {
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.39996;
+    const d = radius * (0.35 + ((i * 37) % 65) / 100);
+    state.particles.push({
+      x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d * 0.82,
+      vx: Math.cos(a) * 40, vy: Math.sin(a) * 40,
+      life: 0.55 + ((i * 29) % 45) / 100, color: colors[i % colors.length],
+      r: 1.6 + (i % 3),
+    });
+  }
+}
+
 function applyShotPreset(name) {
   if (name === "cover") {
     const chart = presetVoyage();
@@ -408,115 +526,136 @@ function applyShotPreset(name) {
     state.log.chain = 4; state.log.chainBest = 4;
     state.sectors.middle = true; state.sectors.outer = true;
     state.log.entries = [
-      { kind: "SCANNED", title: "Nocturne", detail: "OLD RELAY — scan +45% ever", color: "#7ae0c3" },
-      { kind: "CHARTED", title: "Ostra", detail: "+600 science  x3 chain", color: "#ffd166" },
-      { kind: "SECTOR OPEN", title: "Outer Sector", detail: "RICH · FAR — chain x3 paid the gate", color: "#ffb340" },
-      { kind: "SCANNED", title: "Vesper", detail: "GLASS STORM — land: hull -14, rich", color: "#ff7a59" },
+      { kind: "SCANNED", title: "Nocturne", detail: "OLD RELAY · scan +45%", color: "#7ae0c3" },
+      { kind: "CHARTED", title: "Ostra", detail: "+600 science x3 chain", color: "#ffd166" },
+      { kind: "SECTOR OPEN", title: "Outer", detail: "RICH · FAR worlds open", color: "#ffb340" },
     ];
     state.res.fuel = 73; state.res.hull = 86; state.res.sols = 168; state.res.scanCharge = 64;
     applySailMode(state.res, "fast");
-    // chart zoom frames five whole worlds at once: Ostra, ringed Nocturne,
-    // Mothlight, Emberfall and Kite Station, ship sailing the priced route
-    state.ship.x = 1720; state.ship.y = 660;
-    state.ship.vx = 130; state.ship.vy = -190; state.ship.angle = -0.97;
-    state.ship.thrusting = true; state.ship.boosting = true;
-    state.camera.x = 1880; state.camera.y = 700; state.camera.zoom = CHART_ZOOM;
+    // orbit shot: ringed Nocturne whole and painted, the Moth in front
+    // of it on the priced lane, plume at full boost
+    state.ship.x = 1737; state.ship.y = 500;
+    state.ship.vx = 190; state.ship.vy = -118; state.ship.angle = -0.55;
+    state.ship.thrusting = true; state.ship.boosting = true; state.ship.thrustLevel = 1;
+    state.camera.x = 1848; state.camera.y = 380; state.camera.zoom = 1.35;
     state.waypoint = planetById("nocturne");
-    state.scanner.pulses.push({ x: 1900, y: 400, r: 80, life: 0.85, color: "#7ae0c3" });
+    state.scanner.pulses.push(...createRipples(1900, 400, 72, "#7ae0c3")
+      .map((pulse, i) => ({ ...pulse, life: 0.85 - i * 0.15, delay: 0 })));
+    state.bloom = { x: 1900, y: 400, r: 72, color: "#5fb8a6", life: 0.45, planetId: "nocturne" };
     state.objective = "next: Nocturne (relay)";
-    state.hint = "E SCAN · F LAND · Q FAST/DRIFT · Z ZOOM";
+    state.hint = "E scan · F land";
     popup("✦ DISCOVERY — NOCTURNE", "OLD RELAY revealed. Scan range +45% forever — route rewritten.",
       "scan answered · outer sector open", "#7ae0c3");
-    spawnBurst(state.particles, 1900, 400, "#7ae0c3", 36, 150);
-    for (let i = 0; i < 30; i++) state.ship.trail.push({ x: 1720 - i * 7, y: 660 + i * 10, life: 1 - i / 34 });
-  } else if (name === "outer") {
+    state.codexPanel = false;
+    presetBurst(1900, 400, ["#7ae0c3", "#ffd166", "#fff6da"], 34, 128);
+    for (let i = 0; i < 26; i++) state.ship.trail.push({ x: 1737 - i * 8, y: 500 + i * 5, life: 1 - i / 30 });
+  } else if (name === "system-map") {
     const chart = presetVoyage();
-    chart("brine", 60); chart("cinder", 140); chart("verdigris", 390); chart("ostra", 600); chart("nocturne", 1120);
-    state.known.add("auric"); state.known.add("emberfall"); state.known.add("halcyon");
-    state.log.chain = 5; state.log.chainBest = 5;
+    chart("brine", 60); chart("cinder", 140); chart("verdigris", 390); chart("ostra", 600);
+    state.known.add("nocturne"); state.known.add("mothlight");
+    state.known.add("emberfall"); state.known.add("kite");
+    state.log.chain = 4; state.log.chainBest = 4;
     state.sectors.middle = true; state.sectors.outer = true;
     state.log.entries = [
-      { kind: "SECTOR OPEN", title: "Outer Sector", detail: "RICH · FAR — Auric pays 420 base", color: "#ffb340" },
-      { kind: "CHARTED", title: "Nocturne", detail: "+1120 science  x4 chain", color: "#ffd166" },
-      { kind: "SCANNED", title: "Auric", detail: "CHART RUINS — science x2 here", color: "#f4a7d8" },
-      { kind: "SCANNED", title: "Emberfall", detail: "FUEL GEYSER — land: +38 fuel", color: "#ffd166" },
+      { kind: "SCANNED", title: "Emberfall", detail: "FUEL GEYSER · +38 fuel", color: "#ffd166" },
+      { kind: "SCANNED", title: "Nocturne", detail: "OLD RELAY · scan +45%", color: "#7ae0c3" },
+      { kind: "CHARTED", title: "Ostra", detail: "+600 science x3 chain", color: "#ffd166" },
     ];
-    state.res.fuel = 58; state.res.hull = 79; state.res.sols = 121; state.res.scanCharge = 92;
-    applySailMode(state.res, "drift");
-    state.ship.x = 2080; state.ship.y = 900;
-    state.ship.vx = 160; state.ship.vy = 70; state.ship.angle = 0.42;
-    state.ship.thrusting = true;
-    state.camera.x = 2220; state.camera.y = 910;
-    state.waypoint = planetById("auric");
-    state.objective = "next: Auric — ruins pay double";
-    state.hint = "OUTER RICH · drift saves fuel";
-    state.hintColor = "#ffb340";
-    popup("✦ OUTER SECTOR — RICH WORLDS", "Auric (CHART RUINS) pays 420 base, doubled, at chain x5.",
-      "farther = richer · drift lane priced below", "#ffb340");
-    for (let i = 0; i < 28; i++) state.ship.trail.push({ x: 2080 - i * 13, y: 900 - i * 6, life: 1 - i / 32 });
-  } else if (name === "scan") {
+    state.res.fuel = 64; state.res.hull = 88; state.res.sols = 142; state.res.scanCharge = 78;
+    applySailMode(state.res, "fast");
+    // chart zoom: six whole worlds, the priced leg network between them,
+    // sector boundary and name chips across the table
+    state.ship.x = 1580; state.ship.y = 720;
+    state.ship.vx = 150; state.ship.vy = -150; state.ship.angle = -0.79;
+    state.ship.thrusting = true; state.ship.thrustLevel = 0.62;
+    state.camera.x = 1940; state.camera.y = 655; state.camera.zoom = CHART_ZOOM;
+    state.waypoint = planetById("nocturne");
+    state.objective = "sail the priced lanes";
+    state.hint = "legs priced FAST";
+    state.hintColor = "#9fd8ff";
+    for (let i = 0; i < 22; i++) state.ship.trail.push({ x: 1580 - i * 7, y: 720 + i * 7, life: 1 - i / 26 });
+  } else if (name === "surface") {
     const chart = presetVoyage();
-    chart("brine", 60); chart("pale", 160);
-    state.known.add("verdigris"); state.known.add("ostra");
-    state.log.chain = 3; state.log.chainBest = 2;
-    state.sectors.middle = true; state.sectors.outer = false;
-    state.log.entries = [
-      { kind: "SCANNED", title: "Ostra", detail: "CHART RUINS — science x2 here", color: "#f4a7d8" },
-      { kind: "SECTOR OPEN", title: "Ember Reach", detail: "chain x2 paid the gate", color: "#ffd166" },
-      { kind: "CHARTED", title: "Pale Sister", detail: "+160 science  x2 chain", color: "#ffd166" },
-    ];
-    state.res.fuel = 64; state.res.hull = 92; state.res.sols = 196; state.res.scanCharge = 41;
-    applySailMode(state.res, "drift");
-    state.ship.x = 1240; state.ship.y = 760;
-    state.ship.vx = 90; state.ship.vy = -60; state.ship.angle = -0.6;
-    state.ship.thrusting = true;
-    state.camera.x = 1400; state.camera.y = 700;
-    state.waypoint = planetById("ostra");
-    state.scanner.active = true; state.scanner.ring = 240; state.scanner.targetId = "ostra";
-    state.scanner.pulses.push({ x: 1390, y: 560, r: 70, life: 0.9, color: "#f4a7d8" });
-    state.objective = "scan Ostra → chain x3";
-    state.hint = "SCAN RING OUT · trait landing";
-    popup("✦ DISCOVERY — OSTRA", "CHART RUINS revealed. Science x2 here — land before docking.",
-      "scan answered · chain x3 opens the Outer Sector", "#f4a7d8");
-    spawnBurst(state.particles, 1390, 560, "#f4a7d8", 40, 160);
-    for (let i = 0; i < 24; i++) state.ship.trail.push({ x: 1240 - i * 10, y: 760 + i * 7, life: 1 - i / 28 });
-  } else if (name === "landing") {
-    const chart = presetVoyage();
-    chart("brine", 60); chart("cinder", 140); chart("verdigris", 390); chart("ostra", 900); chart("nocturne", 1120);
+    chart("brine", 60); chart("cinder", 140); chart("verdigris", 390);
+    chart("ostra", 600); chart("nocturne", 1120);
     state.known.add("emberfall"); state.known.add("auric");
     state.log.chain = 5; state.log.chainBest = 5;
     state.sectors.middle = true; state.sectors.outer = true;
-    state.log.entries = [
-      { kind: "CHARTED", title: "Nocturne", detail: "+1120 science  x4 chain", color: "#ffd166" },
-      { kind: "SCANNED", title: "Emberfall", detail: "FUEL GEYSER — land: +38 fuel", color: "#ffd166" },
-      { kind: "CHARTED", title: "Ostra", detail: "+900 science  x3 chain", color: "#ffd166" },
-    ];
-    state.res.fuel = 47; state.res.hull = 83; state.res.sols = 104; state.res.scanCharge = 77;
+    state.res.fuel = 18; state.res.hull = 83; state.res.sols = 108; state.res.scanCharge = 77;
     applySailMode(state.res, "fast");
-    state.ship.x = 1985; state.ship.y = 470;
-    state.ship.vx = 60; state.ship.vy = 40; state.ship.angle = 0.5;
-    state.ship.thrusting = true; state.ship.braking = true;
-    state.camera.x = 2050; state.camera.y = 560;
-    state.waypoint = planetById("emberfall");
-    state.objective = "land Emberfall (geyser)";
-    state.hint = "F LAND · chain x5 pays next";
-    popup("✦ NOCTURNE CHARTED — +1120", "OLD RELAY aboard: every scan now reaches 45% farther.",
-      "5/8 worlds · chain x5 · Gate needs 3 more", "#ffd166");
-    spawnBurst(state.particles, 1900, 400, "#ffd166", 52, 190);
-    for (let i = 0; i < 22; i++) state.ship.trail.push({ x: 1985 - i * 9, y: 470 - i * 6, life: 1 - i / 26 });
+    state.ship.x = 2200; state.ship.y = 700; state.ship.vx = 30; state.ship.vy = 20;
+    // the real landing path: chart Emberfall, roll the rover out, gather
+    const result = landOn(planetById("emberfall"));
+    if (result === "charted") enterSurface(planetById("emberfall"));
+    state.banner = null;
+    const surf = state.surface;
+    surf.rover.x = 210;
+    for (const sample of collectSamples(surf)) {
+      const gained = sampleScience(sample, state.res);
+      state.res.science += gained; state.res.samples += 1; surf.scienceGained += gained;
+    }
+    surf.rover.x = 340;
+    for (const sample of collectSamples(surf)) {
+      const gained = sampleScience(sample, state.res);
+      state.res.science += gained; state.res.samples += 1; surf.scienceGained += gained;
+      addLogEntry(state.log, "SAMPLE", "Emberfall", `${sample.kind} +${gained} science`, "#ffd166");
+      popup(`✦ SAMPLE — ${sample.kind}`,
+        `+${gained} science aboard — ${surf.collected} of ${surf.samples.length} samples gathered on Emberfall.`,
+        "WASD drive · F lifts off when ready", "#ffd166");
+    }
+    addLogEntry(state.log, "SCANNED", "Auric", "CHART RUINS · science x2", "#f4a7d8");
+    state.codexPanel = false;
+    surf.rover.x = 422; surf.rover.dir = 1; surf.rover.wheel = 2.4;
+    surf.rover.targetX = 530;
+    surf.scanPulse = 0.4;
+    state.objective = `samples ${surf.collected}/${surf.samples.length} · F lift off`;
+    state.hint = "F lift off";
+    state.hintColor = "#7ae0c3";
+  } else if (name === "discovery") {
+    const chart = presetVoyage();
+    chart("brine", 60); chart("pale", 160);
+    state.known.add("verdigris"); state.known.add("ostra");
+    state.log.chain = 3; state.log.chainBest = 3;
+    state.sectors.middle = true; state.sectors.outer = true;
+    state.log.entries = [
+      { kind: "SCANNED", title: "Ostra", detail: "CHART RUINS · science x2", color: "#f4a7d8" },
+      { kind: "SECTOR OPEN", title: "Outer", detail: "chain x3 paid the gate", color: "#ffb340" },
+      { kind: "CHARTED", title: "Pale Sister", detail: "+160 science x2 chain", color: "#ffd166" },
+    ];
+    state.res.fuel = 64; state.res.hull = 92; state.res.sols = 196; state.res.scanCharge = 41;
+    applySailMode(state.res, "drift");
+    // the scan answers on Ostra: bloom, ripples and a particle burst on
+    // the world, toast at the top edge, its Codex find card below
+    state.ship.x = 1216; state.ship.y = 586;
+    state.ship.vx = 130; state.ship.vy = -20; state.ship.angle = -0.15;
+    state.ship.thrusting = true; state.ship.thrustLevel = 0.62;
+    state.camera.x = 1343; state.camera.y = 555; state.camera.zoom = 1.5;
+    state.waypoint = planetById("ostra");
+    state.scanner.active = true; state.scanner.ring = 176; state.scanner.targetId = "ostra";
+    state.scanner.pulses.push(...createRipples(1390, 560, 56, "#f4a7d8")
+      .map((pulse, i) => ({ ...pulse, life: 0.85 - i * 0.15, delay: 0 })));
+    discoveryMoment(planetById("ostra"), "#f4a7d8", false);
+    state.bloom.life = 1.0;
+    state.objective = "land Ostra · chain x3";
+    state.hint = "F land Ostra";
+    state.hintColor = "#f4a7d8";
+    popup("✦ DISCOVERY — OSTRA", "CHART RUINS revealed. Science x2 here — land before docking.",
+      "scan answered · chain x3 pays double", "#f4a7d8");
+    presetBurst(1390, 560, ["#f4a7d8", "#ffd166", "#7ae0c3", "#fff6da"], 52, 118);
+    for (let i = 0; i < 22; i++) state.ship.trail.push({ x: 1216 - i * 9, y: 586 + i * 1.4, life: 1 - i / 26 });
   } else if (name === "atlas") {
     applyShotPreset("cover");
-    state.popup = null;
+    state.popup = null; state.codexPanel = false;
     state.page = name;
   } else if (name === "codex") {
-    applyShotPreset("scan");
-    state.popup = null;
+    applyShotPreset("discovery");
+    state.popup = null; state.codexPanel = false;
     state.page = name;
   } else if (name === "report") {
     applyShotPreset("end");
     state.mode = "play";
     state.end = null;
-    state.popup = null;
+    state.popup = null; state.codexPanel = false;
     state.objective = "Gate open — fly north-east";
     state.page = name;
   } else if (name === "refit") {
@@ -546,7 +685,7 @@ function applyShotPreset(name) {
       { kind: "CHARTED", title: "Emberfall", detail: "+960 science  x3 chain", color: "#ffd166" },
     ];
     state.res.fuel = 34; state.res.hull = 71; state.res.sols = 52;
-    state.ship.x = 2380; state.ship.y = 380; state.ship.angle = -0.5; state.ship.thrusting = true;
+    state.ship.x = 2380; state.ship.y = 380; state.ship.angle = -0.5; state.ship.thrusting = true; state.ship.thrustLevel = 0.62;
     state.camera.x = 2400; state.camera.y = 420;
     state.lastDiscovery = "Auric (CHART RUINS) paid 1680 science at chain x4 — the outer chart funded the Gate run.";
     state.objective = "voyage complete";

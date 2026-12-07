@@ -1,6 +1,5 @@
-// scanner.js — a scan that answers. Hold E (or click a world in range) and a
-// ring sweeps out from the Ember Moth; when it touches a planet the trait is
-// revealed, logged, and the suggested next route is recomputed from it.
+// scanner.js — a scan that answers: E sweeps a ring out from the Moth;
+// when it touches a world the trait is revealed and the route repriced.
 
 import { TRAITS, distance } from "./planets.js";
 import { planetReachable } from "./sectors.js";
@@ -9,6 +8,14 @@ import { revealTrait, addLogEntry } from "./log.js";
 
 export function createScanner() {
   return { active: false, ring: 0, targetId: null, pulses: [] };
+}
+
+// Three staggered rings roll off a revealed world, each starting a
+// beat after the last; updateScanner ages delay first, then life.
+export function createRipples(x, y, r, color) {
+  return [0, 1, 2].map((i) => ({
+    x, y, r: r * (0.55 + i * 0.3), life: 1, delay: i * 0.22, color,
+  }));
 }
 
 export function startScan(scanner, ship, res, planets, known) {
@@ -24,7 +31,10 @@ export function startScan(scanner, ship, res, planets, known) {
 }
 
 export function updateScanner(scanner, ship, res, planets, known, log, dt, events) {
-  for (const pulse of scanner.pulses) pulse.life -= dt * 1.4;
+  for (const pulse of scanner.pulses) {
+    if (pulse.delay > 0) pulse.delay -= dt;
+    else pulse.life -= dt * 0.85;
+  }
   scanner.pulses = scanner.pulses.filter((p) => p.life > 0);
   if (!scanner.active) return null;
   scanner.ring += 520 * dt;
@@ -35,7 +45,7 @@ export function updateScanner(scanner, ship, res, planets, known, log, dt, event
     known.add(target.id);
     const trait = TRAITS[target.trait];
     revealTrait(log, target, trait);
-    scanner.pulses.push({ x: target.x, y: target.y, r: target.r, life: 1, color: trait.color });
+    scanner.pulses.push(...createRipples(target.x, target.y, target.r, trait.color));
     events.push({ type: "scanReveal", planet: target, trait });
     return target;
   }
@@ -43,8 +53,7 @@ export function updateScanner(scanner, ship, res, planets, known, log, dt, event
   return null;
 }
 
-// After a reveal, the chart suggests the move the discovery just changed:
-// low fuel points at geysers, a relay extends reach, ruins reward the chain.
+// After a reveal, suggest the move the discovery just changed.
 export function suggestNextRoute(ship, res, planets, charted, known, sectors) {
   const open = planets.filter((p) => !charted.has(p.id) && !p.station
     && (!sectors || planetReachable(sectors, p)));
