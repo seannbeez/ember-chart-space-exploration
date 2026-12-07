@@ -5,8 +5,10 @@
 
 import { PLANETS, ASTEROIDS, WINDS, GATE, HOME, TRAITS, tierLabel } from "./planets.js";
 import { routeFuelCost, routeSolsCost } from "./fuel.js";
+import { SECTORS, sectorOpen, unlockHint } from "./sectors.js";
+import { routeOptions } from "./routes.js";
 
-export const VIEW = { w: 1280, h: 800, left: 216, right: 256, top: 64, bottom: 54 };
+export const VIEW = { w: 1280, h: 800, left: 216, right: 256, top: 106, bottom: 54 };
 export function playRect() {
   return { x: VIEW.left, y: VIEW.top, w: VIEW.w - VIEW.left - VIEW.right, h: VIEW.h - VIEW.top - VIEW.bottom };
 }
@@ -49,6 +51,7 @@ export function drawWorld(ctx, state, time) {
   drawStars(ctx, rect, cam, time);
   const toScreen = (x, y) => ({ x: rect.x + rect.w / 2 + (x - cam.x), y: rect.y + rect.h / 2 + (y - cam.y) });
   drawWinds(ctx, toScreen, time);
+  drawSectors(ctx, state, toScreen, rect);
   drawAsteroids(ctx, toScreen);
   drawRoute(ctx, state, toScreen);
   drawGate(ctx, state, toScreen, time);
@@ -87,6 +90,45 @@ function drawStars(ctx, rect, cam, time) {
     ctx.fillStyle = star.warm ? `rgba(255,214,150,${alpha})` : `rgba(210,240,245,${alpha})`;
     ctx.beginPath(); ctx.arc(sx, sy, star.r, 0, Math.PI * 2); ctx.fill();
   }
+}
+
+function drawSectors(ctx, state, toScreen, rect) {
+  ctx.save();
+  for (const sector of SECTORS) {
+    const a = toScreen(sector.x0, 0), b = toScreen(sector.x1, 0);
+    const x0 = Math.max(rect.x, a.x), x1 = Math.min(rect.x + rect.w, b.x);
+    if (x1 <= x0) continue;
+    const open = sectorOpen(state.sectors, sector);
+    if (!open) {
+      ctx.fillStyle = "rgba(20,16,8,0.42)";
+      ctx.fillRect(x0, rect.y, x1 - x0, rect.h);
+      ctx.strokeStyle = "rgba(255,179,64,0.28)"; ctx.lineWidth = 2;
+      for (let hx = x0 - rect.h; hx < x1; hx += 74) {
+        ctx.beginPath(); ctx.moveTo(hx, rect.y + rect.h); ctx.lineTo(hx + rect.h, rect.y); ctx.stroke();
+      }
+      ctx.strokeStyle = "#ffb340"; ctx.lineWidth = 4; ctx.setLineDash([12, 8]);
+      ctx.beginPath(); ctx.moveTo(a.x, rect.y); ctx.lineTo(a.x, rect.y + rect.h); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // sector economics label, pinned inside the visible slice
+    ctx.font = "900 15px Georgia, serif";
+    const headW = ctx.measureText(open ? `${sector.name} — ${sector.tag}` : `🔒 ${sector.name} LOCKED`).width;
+    if (x1 - x0 < headW + 16) continue;
+    const lx = Math.max(x0 + headW / 2 + 8, Math.min(x1 - headW / 2 - 8, (x0 + x1) / 2));
+    ctx.textAlign = "center";
+    ctx.lineWidth = 5; ctx.strokeStyle = "rgba(8,22,29,0.9)";
+    const head = open ? `${sector.name} — ${sector.tag}` : `🔒 ${sector.name} LOCKED`;
+    ctx.strokeText(head, lx, rect.y + rect.h - 30);
+    ctx.fillStyle = open ? sector.color : "#ffb340";
+    ctx.fillText(head, lx, rect.y + rect.h - 30);
+    if (!open) {
+      ctx.font = "800 14.5px Georgia, serif";
+      ctx.strokeText(unlockHint(sector), lx, rect.y + rect.h - 13);
+      ctx.fillStyle = "#fff6da";
+      ctx.fillText(unlockHint(sector), lx, rect.y + rect.h - 13);
+    }
+  }
+  ctx.restore();
 }
 
 function drawWinds(ctx, toScreen, time) {
@@ -140,25 +182,33 @@ function drawRoute(ctx, state, toScreen) {
   if (!target || state.mode !== "play") return;
   const a = toScreen(state.ship.x, state.ship.y);
   const b = toScreen(target.x, target.y);
-  const cost = routeFuelCost(state.ship, target, state.res);
-  const sols = routeSolsCost(state.ship, target);
-  const afford = cost <= state.res.fuel;
+  const opts = routeOptions(state.ship, target, state.res);
+  const afford = opts[state.res.sailMode].afford;
   ctx.save();
-  ctx.strokeStyle = afford ? "rgba(255,209,102,0.9)" : "rgba(255,90,70,0.95)";
-  ctx.lineWidth = 3; ctx.setLineDash([10, 9]);
+  // drift lane: a slow sky curve under the fast straight burn
+  ctx.strokeStyle = "rgba(159,216,255,0.75)";
+  ctx.lineWidth = 3; ctx.setLineDash([3, 9]);
+  ctx.beginPath(); ctx.moveTo(a.x, a.y);
+  ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + 64, b.x, b.y); ctx.stroke();
+  ctx.strokeStyle = afford ? "rgba(255,209,102,0.95)" : "rgba(255,90,70,0.95)";
+  ctx.lineWidth = 4; ctx.setLineDash([12, 8]);
   ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.beginPath(); ctx.arc(b.x, b.y, 14, 0, Math.PI * 2);
-  ctx.strokeStyle = afford ? "#ffd166" : "#ff5a46"; ctx.lineWidth = 3; ctx.stroke();
-  const mx = a.x + (b.x - a.x) * 0.36, my = a.y + (b.y - a.y) * 0.36;
-  const label = `${target.name.toUpperCase()}  FUEL ${cost}  ·  ${sols} SOLS`;
-  ctx.font = "800 16px Georgia, serif";
-  const w = ctx.measureText(label).width + 24;
-  ctx.fillStyle = "rgba(8,22,29,0.92)";
-  roundRect(ctx, mx - w / 2, my - 34, w, 30, 8); ctx.fill();
-  ctx.strokeStyle = afford ? "#ffd166" : "#ff5a46"; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = afford ? "#ffe9a8" : "#ffb0a0"; ctx.textAlign = "center";
-  ctx.fillText(label, mx, my - 13);
+  ctx.beginPath(); ctx.arc(b.x, b.y, 16, 0, Math.PI * 2);
+  ctx.strokeStyle = afford ? "#ffd166" : "#ff5a46"; ctx.lineWidth = 4; ctx.stroke();
+  const mx = a.x + (b.x - a.x) * 0.34 - 56, my = a.y + (b.y - a.y) * 0.34;
+  const fast = `⚡FAST  FUEL ${opts.fast.fuel} · ${opts.fast.sols} SOLS`;
+  const drift = `DRIFT  FUEL ${opts.drift.fuel} · ${opts.drift.sols} SOLS`;
+  ctx.font = "900 16.5px Georgia, serif";
+  const w = Math.max(ctx.measureText(fast).width, ctx.measureText(drift).width) + 30;
+  ctx.fillStyle = "rgba(8,22,29,0.94)";
+  roundRect(ctx, mx - w / 2, my - 62, w, 56, 10); ctx.fill();
+  ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.fillStyle = state.res.sailMode === "fast" ? "#ffb340" : "#8fb6c4";
+  ctx.fillText(fast, mx, my - 36);
+  ctx.fillStyle = state.res.sailMode === "drift" ? "#9fd8ff" : "#8fb6c4";
+  ctx.fillText(drift, mx, my - 13);
   ctx.restore();
 }
 
@@ -228,26 +278,21 @@ export function drawPlanet(ctx, state, planet, toScreen, time) {
   ctx.beginPath(); ctx.arc(c.x, c.y, planet.r, 0, Math.PI * 2); ctx.stroke();
   if (planet.kind === "ringed") drawRing(ctx, c, planet, true);
   if (planet.station) drawStationArms(ctx, c, planet, time);
-  // label plate
+  // compact one-line pill: name + state, never an empty plate
   const trait = TRAITS[planet.trait];
-  const lines = [planet.name.toUpperCase()];
-  if (charted) lines.push("CHARTED ✓");
-  else if (known) lines.push(`${trait.label} · ${trait.hint}`);
-  else lines.push(`${tierLabel(planet.tier)} · science ${planet.science} · ? unscanned`);
-  ctx.font = "800 17px Georgia, serif";
-  const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 26;
+  const stateLine = charted ? "CHARTED ✓" : known ? trait.label : `${tierLabel(planet.tier)} · ${planet.science} sci · ?`;
+  const label = `${planet.name.toUpperCase()} · ${stateLine}`;
+  ctx.font = "900 15.5px Georgia, serif";
+  const w = ctx.measureText(label).width + 24;
   const lx = Math.max(rect.x + 6, Math.min(rect.x + rect.w - w - 6, c.x - w / 2));
-  const ly = Math.min(rect.y + rect.h - 58, c.y + planet.r + 10);
-  ctx.fillStyle = "rgba(8,22,29,0.88)";
-  roundRect(ctx, lx, ly, w, 52, 9); ctx.fill();
-  ctx.strokeStyle = charted ? "#ffd166" : known ? trait.color : "rgba(207,232,239,0.5)";
+  const ly = Math.min(rect.y + rect.h - 36, c.y + planet.r + 12);
+  ctx.fillStyle = "rgba(8,22,29,0.9)";
+  roundRect(ctx, lx, ly, w, 28, 14); ctx.fill();
+  ctx.strokeStyle = charted ? "#ffd166" : known ? trait.color : "rgba(207,232,239,0.55)";
   ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = "center";
-  ctx.fillStyle = "#fff6da"; ctx.font = "800 17px Georgia, serif";
-  ctx.fillText(lines[0], c.x, ly + 21);
-  ctx.font = "700 13.5px Georgia, serif";
-  ctx.fillStyle = charted ? "#ffd166" : known ? trait.color : "#cfe8ef";
-  ctx.fillText(lines[1], c.x, ly + 41);
+  ctx.fillStyle = charted ? "#ffd166" : "#fff6da";
+  ctx.fillText(label, lx + w / 2, ly + 20);
   // tier pips
   for (let i = 0; i < planet.tier; i++) {
     ctx.fillStyle = "#ffb340";
@@ -402,7 +447,7 @@ export function drawShip(ctx, state, toScreen, time) {
   ctx.beginPath(); ctx.ellipse(c.x, c.y + 24, 34, 10, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.translate(c.x, c.y);
   ctx.rotate(ship.angle);
-  const S = 1.55; // chunky silhouette, readable shrunk
+  const S = 2.05; // chunky silhouette, readable shrunk
   ctx.scale(S, S);
   if (ship.thrusting) {
     const flame = (ship.boosting ? 46 : 32) + Math.sin(time * 42) * 7;

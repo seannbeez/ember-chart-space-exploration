@@ -18,6 +18,7 @@ export function createInput(canvas, hooks) {
     if (e.code === "KeyE" && !e.repeat) hooks.onScan();
     if (e.code === "KeyF" && !e.repeat) hooks.onLand();
     if (e.code === "KeyM" && !e.repeat) hooks.onMute();
+    if (e.code === "KeyQ" && !e.repeat && hooks.onSailMode) hooks.onSailMode();
     if (e.code === "Enter" && !e.repeat) hooks.onConfirm();
     if (e.code === "Digit1") hooks.onPick(0);
     if (e.code === "Digit2") hooks.onPick(1);

@@ -4,7 +4,9 @@
 // Title, refit draft and the diagnostic end screen live here too.
 
 import { VIEW, roundRect } from "./renderer.js";
-import { PLANETS, GATE, HOME, WORLD } from "./planets.js";
+import { PLANETS, GATE, HOME, WORLD, TRAITS } from "./planets.js";
+import { routeOptions, SAIL_MODES } from "./routes.js";
+import { SECTORS, sectorOpen, unlockHint } from "./sectors.js";
 import { fuelState } from "./fuel.js";
 import { chainLabel, nextChainHint } from "./log.js";
 import { shipSpeed, driftHeading } from "./ship.js";
@@ -21,6 +23,23 @@ export function drawHud(ctx, state, time) {
   if (state.mode === "refit") drawRefitDraft(ctx, state);
   if (state.mode === "end") drawEndScreen(ctx, state);
   if (state.banner && state.banner.life > 0) drawBanner(ctx, state.banner);
+  if (state.popup && state.mode === "play") drawPopup(ctx, state.popup);
+}
+
+function drawPopup(ctx, popup) {
+  const cx = VIEW.left + (VIEW.w - VIEW.left - VIEW.right) / 2;
+  const w = 620, x = cx - w / 2, y = VIEW.top + 14;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, popup.life);
+  panel(ctx, x, y, w, 86, popup.color || GOLD);
+  ctx.textAlign = "center";
+  ctx.fillStyle = popup.color || GOLD; ctx.font = "900 26px Georgia, serif";
+  ctx.fillText(popup.title, cx, y + 34);
+  ctx.fillStyle = PAPER; ctx.font = "700 17px Georgia, serif";
+  ctx.fillText(popup.detail, cx, y + 59);
+  ctx.fillStyle = SKY; ctx.font = "800 14px Georgia, serif";
+  ctx.fillText(popup.sub || "", cx, y + 79);
+  ctx.restore();
 }
 
 function panel(ctx, x, y, w, h, stroke) {
@@ -31,21 +50,34 @@ function panel(ctx, x, y, w, h, stroke) {
 
 function drawTopBar(ctx, state) {
   const res = state.res;
-  panel(ctx, 8, 8, VIEW.w - 16, 48, GOLD);
+  panel(ctx, 8, 8, VIEW.w - 16, 90, GOLD);
   ctx.textAlign = "left";
-  ctx.fillStyle = GOLD; ctx.font = "900 27px Georgia, serif";
-  ctx.fillText("EMBER CHART", 22, 42);
-  ctx.fillStyle = PAPER; ctx.font = "700 16.5px Georgia, serif";
-  ctx.fillText(`Captain of the Ember Moth — chart ${res.chartsNeeded} worlds, reach the Lantern Gate`, 252, 41);
-  // deadline, named and giant
-  const sols = Math.ceil(res.sols);
-  ctx.textAlign = "right";
-  ctx.fillStyle = sols < 45 ? CORAL : GOLD;
-  ctx.font = "900 30px Georgia, serif";
-  ctx.fillText(`${sols}`, VIEW.w - 172, 43);
-  ctx.fillStyle = PAPER; ctx.font = "800 15px Georgia, serif";
-  ctx.fillText("SOLS UNTIL", VIEW.w - 22, 28);
-  ctx.fillText("THE VEIL CLOSES", VIEW.w - 22, 47);
+  ctx.fillStyle = GOLD; ctx.font = "900 30px Georgia, serif";
+  ctx.fillText("EMBER CHART", 22, 44);
+  ctx.fillStyle = PAPER; ctx.font = "700 15.5px Georgia, serif";
+  ctx.fillText(`Chart ${res.chartsNeeded} worlds · chain opens sectors · reach the Lantern Gate`, 22, 72);
+  // giant resource strip: every number the route hangs on, thumbnail-legible
+  const stats = [
+    ["FUEL", `${Math.floor(res.fuel)}`, res.fuel < 18 ? CORAL : AMBER, res.fuel / res.fuelMax],
+    ["HULL", `${Math.round(res.hull)}`, res.hull < 35 ? CORAL : TEAL, res.hull / res.hullMax],
+    ["SOLS", `${Math.ceil(res.sols)}`, res.sols < 45 ? CORAL : GOLD, res.sols / res.solsMax],
+    ["WORLDS", `${res.charts}/${res.chartsNeeded}`, GOLD, res.charts / res.chartsNeeded],
+    ["SCIENCE", `${res.science}`, TEAL, Math.min(1, res.science / 2000)],
+    ["CHAIN", `x${state.log.chain}`, AMBER, state.log.chain / 5],
+  ];
+  let x = 470;
+  for (const [label, value, color, frac] of stats) {
+    ctx.fillStyle = PAPER; ctx.font = "800 13px Georgia, serif"; ctx.textAlign = "left";
+    ctx.fillText(label, x, 32);
+    ctx.fillStyle = color; ctx.font = "900 38px Georgia, serif";
+    ctx.fillText(value, x, 72);
+    ctx.fillStyle = "rgba(255,246,218,0.16)";
+    roundRect(ctx, x, 80, 96, 8, 4); ctx.fill();
+    ctx.fillStyle = color;
+    const fw = Math.max(0, Math.min(1, frac)) * 96;
+    if (fw > 4) { roundRect(ctx, x, 80, fw, 8, 4); ctx.fill(); }
+    x += 130;
+  }
   ctx.textAlign = "left";
 }
 
@@ -67,51 +99,62 @@ function drawLeftRail(ctx, state) {
   const res = state.res;
   panel(ctx, 8, VIEW.top + 6, VIEW.left - 16, VIEW.h - VIEW.top - VIEW.bottom - 12);
   const x = 22, w = VIEW.left - 44;
-  let y = VIEW.top + 34;
-  // The resource figure the whole route hangs on, giant.
-  ctx.fillStyle = PAPER; ctx.font = "800 15px Georgia, serif"; ctx.textAlign = "left";
-  ctx.fillText("FUEL", x, y);
-  ctx.fillStyle = fuelState(res) === "CRITICAL" || fuelState(res) === "EMPTY" ? CORAL : GOLD;
-  ctx.font = "900 72px Georgia, serif";
-  ctx.fillText(`${Math.floor(res.fuel)}`, x - 2, y + 68);
-  ctx.font = "800 14px Georgia, serif"; ctx.fillStyle = PAPER;
-  ctx.fillText(`/ ${Math.round(res.fuelMax)} ${fuelState(res)}`, x + 96, y + 66);
-  y += 92;
-  ctx.fillStyle = "rgba(255,246,218,0.16)"; roundRect(ctx, x, y, w, 15, 6); ctx.fill();
-  ctx.fillStyle = res.fuel < 18 ? CORAL : AMBER;
-  const fw = Math.max(0, Math.min(1, res.fuel / res.fuelMax)) * w;
-  if (fw > 4) { roundRect(ctx, x, y, fw, 15, 6); ctx.fill(); }
-  y += 40;
-  gauge(ctx, x, y, w, "HULL", res.hull, res.hullMax, res.hull < 35 ? CORAL : TEAL); y += 46;
-  gauge(ctx, x, y, w, "SCAN CHARGE", res.scanCharge, res.scanMax, SKY); y += 46;
-  ctx.fillStyle = PAPER; ctx.font = "800 15px Georgia, serif";
-  ctx.fillText("WORLDS", x, y);
-  ctx.fillStyle = GOLD; ctx.font = "900 34px Georgia, serif"; ctx.textAlign = "right";
-  ctx.fillText(`${res.charts}/${res.chartsNeeded}`, x + w, y + 8);
-  ctx.textAlign = "left"; y += 30;
-  for (let i = 0; i < res.chartsNeeded; i++) {
-    ctx.fillStyle = i < res.charts ? GOLD : "rgba(255,246,218,0.22)";
-    ctx.beginPath(); ctx.arc(x + 12 + i * 24, y + 6, 8, 0, Math.PI * 2); ctx.fill();
+  let y = VIEW.top + 36;
+  ctx.textAlign = "left";
+  ctx.fillStyle = GOLD; ctx.font = "900 17px Georgia, serif";
+  ctx.fillText("CONTRACT", x, y); y += 28;
+  const contract = [
+    [`Chart worlds`, `${res.charts} / ${res.chartsNeeded}`, res.charts >= res.chartsNeeded],
+    [`Chain x2 → Reach`, `x${state.log.chainBest}`, state.sectors.middle],
+    [`Chain x3 → Outer`, `x${state.log.chainBest}`, state.sectors.outer],
+    [`Lantern Gate`, res.charts >= res.chartsNeeded ? "OPEN" : "locked", res.charts >= res.chartsNeeded],
+  ];
+  for (const [label, value, done] of contract) {
+    ctx.fillStyle = done ? TEAL : PAPER; ctx.font = "800 15px Georgia, serif";
+    ctx.fillText(done ? "✓" : "○", x, y);
+    ctx.fillStyle = PAPER; ctx.font = "700 13.5px Georgia, serif";
+    ctx.fillText(label, x + 22, y);
+    ctx.fillStyle = done ? TEAL : GOLD; ctx.font = "900 14.5px Georgia, serif"; ctx.textAlign = "right";
+    ctx.fillText(value, x + w, y); ctx.textAlign = "left";
+    y += 24;
   }
-  y += 44;
-  ctx.fillStyle = PAPER; ctx.font = "800 15px Georgia, serif";
-  ctx.fillText("SCIENCE", x, y);
-  ctx.fillStyle = TEAL; ctx.font = "900 32px Georgia, serif"; ctx.textAlign = "right";
-  ctx.fillText(`${res.science}`, x + w, y + 8);
-  ctx.textAlign = "left"; y += 34;
-  // Survey Chain banner
+  y += 6;
+  ctx.fillStyle = GOLD; ctx.font = "900 17px Georgia, serif";
+  ctx.fillText("SECTORS", x, y); y += 28;
+  for (const sector of SECTORS) {
+    const open = sectorOpen(state.sectors, sector);
+    ctx.fillStyle = open ? "rgba(122,224,195,0.16)" : "rgba(255,179,64,0.14)";
+    roundRect(ctx, x, y - 18, w, 40, 8); ctx.fill();
+    ctx.fillStyle = open ? TEAL : AMBER; ctx.font = "900 14.5px Georgia, serif";
+    ctx.fillText(open ? `OPEN · ${sector.name}` : `🔒 ${sector.name}`, x + 9, y);
+    ctx.fillStyle = PAPER; ctx.font = "700 12.5px Georgia, serif";
+    ctx.fillText(open ? sector.tag : (sector.id === "outer" ? "chain x3 opens it" : "chain x2 opens it"), x + 9, y + 18);
+    y += 47;
+  }
+  y += 2;
+  ctx.fillStyle = GOLD; ctx.font = "900 17px Georgia, serif";
+  ctx.fillText("SAIL MODE  (Q)", x, y); y += 28;
+  for (const mode of [SAIL_MODES.fast, SAIL_MODES.drift]) {
+    const active = res.sailMode === mode.id;
+    ctx.fillStyle = active ? "rgba(255,179,64,0.9)" : "rgba(255,246,218,0.10)";
+    roundRect(ctx, x, y - 18, w, 40, 8); ctx.fill();
+    ctx.fillStyle = active ? INK : mode.color; ctx.font = "900 15.5px Georgia, serif";
+    ctx.fillText(`${active ? "▶ " : ""}${mode.label}`, x + 9, y);
+    ctx.fillStyle = active ? INK : PAPER; ctx.font = "700 12.5px Georgia, serif";
+    ctx.fillText(mode.id === "fast" ? "fuel for sols · thrust +35%" : "sols for fuel · burn halved", x + 9, y + 18);
+    y += 47;
+  }
   ctx.fillStyle = state.log.chain >= 3 ? "rgba(255,179,64,0.92)" : "rgba(255,246,218,0.13)";
-  roundRect(ctx, x, y, w, 52, 10); ctx.fill();
+  roundRect(ctx, x, y, w, 50, 10); ctx.fill();
   ctx.fillStyle = state.log.chain >= 3 ? INK : GOLD;
   ctx.font = "900 18px Georgia, serif"; ctx.textAlign = "center";
-  ctx.fillText(chainLabel(state.log), x + w / 2, y + 24);
+  ctx.fillText(chainLabel(state.log), x + w / 2, y + 23);
   ctx.font = "700 13px Georgia, serif";
-  ctx.fillText(nextChainHint(state.log), x + w / 2, y + 43);
-  ctx.textAlign = "left"; y += 66;
-  ctx.fillStyle = SKY; ctx.font = "700 14.5px Georgia, serif";
+  ctx.fillText(nextChainHint(state.log), x + w / 2, y + 42);
+  ctx.textAlign = "left"; y += 62;
+  ctx.fillStyle = SKY; ctx.font = "700 14px Georgia, serif";
   ctx.fillText(`drift ${Math.round(shipSpeed(state.ship))} kn · heading ${driftHeading(state.ship)}°`, x, y);
-  y += 12;
-  drawMinimap(ctx, state, x, y + 6, w, 118);
+  drawMinimap(ctx, state, x, y + 10, w, 88);
 }
 
 function drawMinimap(ctx, state, x, y, w, h) {
@@ -148,24 +191,53 @@ function drawMinimap(ctx, state, x, y, w, h) {
 function drawLogRail(ctx, state) {
   const x0 = VIEW.w - VIEW.right + 8;
   panel(ctx, x0, VIEW.top + 6, VIEW.right - 16, VIEW.h - VIEW.top - VIEW.bottom - 12);
-  ctx.fillStyle = GOLD; ctx.font = "900 20px Georgia, serif"; ctx.textAlign = "left";
-  ctx.fillText("DISCOVERY LOG", x0 + 14, VIEW.top + 36);
+  // target / decision panel: both route prices before departure
+  const target = state.waypoint && state.waypoint.science !== undefined
+    ? state.waypoint : (state.suggestion && state.suggestion.planet);
+  let y = VIEW.top + 34;
+  ctx.textAlign = "left";
+  ctx.fillStyle = GOLD; ctx.font = "900 15px Georgia, serif";
+  ctx.fillText("TARGET", x0 + 14, y); y += 30;
+  if (target) {
+    const opts = routeOptions(state.ship, target, state.res);
+    const trait = TRAITS[target.trait];
+    ctx.fillStyle = PAPER; ctx.font = "900 27px Georgia, serif";
+    ctx.fillText(target.name.toUpperCase(), x0 + 14, y); y += 24;
+    ctx.fillStyle = state.known.has(target.id) ? trait.color : SKY;
+    ctx.font = "800 13px Georgia, serif";
+    ctx.fillText(state.known.has(target.id) ? `${trait.label} · ${trait.hint}` : `unscanned · ${target.science} science if charted`, x0 + 14, y); y += 28;
+    for (const opt of [opts.fast, opts.drift]) {
+      const active = state.res.sailMode === opt.mode;
+      ctx.fillStyle = active ? "rgba(255,179,64,0.9)" : "rgba(255,246,218,0.10)";
+      roundRect(ctx, x0 + 12, y - 18, VIEW.right - 40, 34, 8); ctx.fill();
+      ctx.fillStyle = active ? INK : PAPER; ctx.font = "900 15px Georgia, serif";
+      ctx.fillText(`${opt.mode === "fast" ? "⚡FAST" : "DRIFT"}  FUEL ${opt.fuel} · ${opt.sols} SOLS`, x0 + 22, y + 4);
+      y += 42;
+    }
+    ctx.fillStyle = SKY; ctx.font = "700 13.5px Georgia, serif";
+    ctx.fillText(`arrival fuel ${opts[state.res.sailMode].arrivalFuel} · Q switches sail`, x0 + 14, y); y += 26;
+  } else {
+    ctx.fillStyle = PAPER; ctx.font = "700 15px Georgia, serif";
+    ctx.fillText("Gate run — no target left", x0 + 14, y); y += 30;
+  }
+  ctx.fillStyle = GOLD; ctx.font = "900 20px Georgia, serif";
+  ctx.fillText("DISCOVERY LOG", x0 + 14, y + 8);
   ctx.strokeStyle = "rgba(255,209,102,0.5)"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(x0 + 14, VIEW.top + 46); ctx.lineTo(x0 + VIEW.right - 30, VIEW.top + 46); ctx.stroke();
-  let y = VIEW.top + 76;
+  ctx.beginPath(); ctx.moveTo(x0 + 14, y + 18); ctx.lineTo(x0 + VIEW.right - 30, y + 18); ctx.stroke();
+  y += 48;
   if (!state.log.entries.length) {
     ctx.fillStyle = PAPER; ctx.font = "700 15px Georgia, serif";
     wrapText(ctx, "Nothing charted yet. Scan a world, then land to write the first line.", x0 + 14, y, VIEW.right - 44, 21);
   }
-  for (const entry of state.log.entries.slice(0, 7)) {
-    ctx.fillStyle = entry.color; ctx.font = "900 13px Georgia, serif";
+  for (const entry of state.log.entries.slice(0, 4)) {
+    if (y > VIEW.h - VIEW.bottom - 320) break;
+    ctx.fillStyle = entry.color; ctx.font = "900 12.5px Georgia, serif";
     ctx.fillText(entry.kind, x0 + 14, y);
-    ctx.fillStyle = PAPER; ctx.font = "800 18px Georgia, serif";
-    ctx.fillText(entry.title, x0 + 14, y + 21);
-    ctx.fillStyle = "#cfe8ef"; ctx.font = "700 14px Georgia, serif";
-    const used = wrapText(ctx, entry.detail, x0 + 14, y + 41, VIEW.right - 44, 18);
-    y += 48 + used * 18;
-    if (y > VIEW.h - VIEW.bottom - 330) break;
+    ctx.fillStyle = PAPER; ctx.font = "800 16.5px Georgia, serif";
+    ctx.fillText(entry.title, x0 + 14, y + 19);
+    ctx.fillStyle = "#cfe8ef"; ctx.font = "700 13px Georgia, serif";
+    const used = wrapText(ctx, entry.detail, x0 + 14, y + 37, VIEW.right - 44, 16);
+    y += 44 + used * 16;
   }
   // chart checklist: every world, its state, at a glance
   const cy0 = VIEW.h - VIEW.bottom - 252;
@@ -186,7 +258,7 @@ function drawLogRail(ctx, state) {
   ctx.fillStyle = GOLD; ctx.font = "900 14px Georgia, serif";
   ctx.fillText("NEXT MOVE", x0 + 20, oy + 20);
   ctx.fillStyle = PAPER; ctx.font = "700 14.5px Georgia, serif";
-  ctx.fillText(state.objective || "sail east, scan, land", x0 + 20, oy + 40);
+  wrapText(ctx, state.objective || "sail east, scan, land", x0 + 20, oy + 38, VIEW.right - 56, 16);
 }
 
 function drawBottomBar(ctx, state) {
@@ -194,7 +266,7 @@ function drawBottomBar(ctx, state) {
   ctx.textAlign = "left";
   const keys = [
     ["W A S D", "thrust"], ["SHIFT", "boost"], ["SPACE", "brake"],
-    ["E", "scan"], ["F", "land / dock"], ["CLICK", "set course"], ["M", state.audio.muted ? "unmute" : "mute"],
+    ["E", "scan"], ["F", "land"], ["Q", "fast/drift"], ["CLICK", "course"], ["M", state.audio.muted ? "unmute" : "mute"],
   ];
   let x = 22;
   for (const [key, label] of keys) {
@@ -223,13 +295,13 @@ function drawBanner(ctx, banner) {
   ctx.font = "900 54px Georgia, serif";
   ctx.lineWidth = 9; ctx.strokeStyle = "rgba(8,22,29,0.92)";
   const cx = VIEW.left + (VIEW.w - VIEW.left - VIEW.right) / 2;
-  ctx.strokeText(banner.text, cx, 168);
+  ctx.strokeText(banner.text, cx, 252);
   ctx.fillStyle = banner.color || GOLD;
-  ctx.fillText(banner.text, cx, 168);
+  ctx.fillText(banner.text, cx, 252);
   if (banner.sub) {
     ctx.font = "800 21px Georgia, serif";
-    ctx.lineWidth = 6; ctx.strokeText(banner.sub, cx, 202);
-    ctx.fillStyle = PAPER; ctx.fillText(banner.sub, cx, 202);
+    ctx.lineWidth = 6; ctx.strokeText(banner.sub, cx, 286);
+    ctx.fillStyle = PAPER; ctx.fillText(banner.sub, cx, 286);
   }
   ctx.restore();
 }
@@ -278,15 +350,15 @@ function drawRefitDraft(ctx, state) {
   ctx.fillRect(VIEW.left, VIEW.top, VIEW.w - VIEW.left - VIEW.right, VIEW.h - VIEW.top - VIEW.bottom);
   ctx.textAlign = "center";
   ctx.fillStyle = GOLD; ctx.font = "900 44px Georgia, serif";
-  ctx.fillText(`DOCKED — ${state.dockedName.toUpperCase()}`, cx, 158);
+  ctx.fillText(`DOCKED — ${state.dockedName.toUpperCase()}`, cx, 196);
   ctx.fillStyle = PAPER; ctx.font = "700 20px Georgia, serif";
-  ctx.fillText("Fuel and hull restored. Pick 1 refit (keys 1-3 or click):", cx, 192);
+  ctx.fillText("Fuel and hull restored. Pick 1 refit (keys 1-3 or click):", cx, 228);
   const cardW = 252, gap = 22;
   const totalW = cardW * 3 + gap * 2;
   state.refitChoices.forEach((refit, i) => {
     const x = cx - totalW / 2 + i * (cardW + gap);
-    const y = 226;
-    panel(ctx, x, y, cardW, 300, i === 1 ? GOLD : "rgba(159,216,255,0.65)");
+    const y = 248;
+    panel(ctx, x, y, cardW, 284, i === 1 ? GOLD : "rgba(159,216,255,0.65)");
     ctx.fillStyle = AMBER; ctx.font = "900 30px Georgia, serif"; ctx.textAlign = "center";
     ctx.fillText(`${i + 1}`, x + cardW / 2, y + 48);
     ctx.fillStyle = PAPER; ctx.font = "900 25px Georgia, serif";
@@ -299,7 +371,7 @@ function drawRefitDraft(ctx, state) {
     ctx.fillText(refit.icon || "✦", x + cardW / 2, y + 272);
   });
   ctx.fillStyle = SKY; ctx.font = "700 17px Georgia, serif";
-  ctx.fillText(`fuel ${Math.floor(state.res.fuel)}/${Math.round(state.res.fuelMax)} · hull ${Math.round(state.res.hull)} · ${Math.ceil(state.res.sols)} sols left`, cx, 572);
+  ctx.fillText(`fuel ${Math.floor(state.res.fuel)}/${Math.round(state.res.fuelMax)} · hull ${Math.round(state.res.hull)} · ${Math.ceil(state.res.sols)} sols left`, cx, 566);
   ctx.restore();
 }
 

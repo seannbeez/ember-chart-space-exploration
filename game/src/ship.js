@@ -14,7 +14,7 @@ export function createShip(home) {
 }
 
 export function updateShip(ship, input, res, dt, events) {
-  const accel = 150 * res.thrustPower;
+  const accel = 150 * res.thrustPower * (res.sailThrust || 1);
   let ax = 0, ay = 0;
   if (input.left) ax -= 1;
   if (input.right) ax += 1;

@@ -3,6 +3,7 @@
 // revealed, logged, and the suggested next route is recomputed from it.
 
 import { TRAITS, distance } from "./planets.js";
+import { planetReachable } from "./sectors.js";
 import { spendScan, routeFuelCost } from "./fuel.js";
 import { revealTrait, addLogEntry } from "./log.js";
 
@@ -44,8 +45,9 @@ export function updateScanner(scanner, ship, res, planets, known, log, dt, event
 
 // After a reveal, the chart suggests the move the discovery just changed:
 // low fuel points at geysers, a relay extends reach, ruins reward the chain.
-export function suggestNextRoute(ship, res, planets, charted, known) {
-  const open = planets.filter((p) => !charted.has(p.id) && !p.station);
+export function suggestNextRoute(ship, res, planets, charted, known, sectors) {
+  const open = planets.filter((p) => !charted.has(p.id) && !p.station
+    && (!sectors || planetReachable(sectors, p)));
   if (!open.length) return null;
   const scored = open.map((p) => {
     const cost = routeFuelCost(ship, p, res);

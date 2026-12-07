@@ -15,6 +15,7 @@ export function createResources() {
     scanRange: 340, scanRegen: 9,      // px, charge per second
     hazardShield: 1,                   // refit multiplier on hull damage
     thrustPower: 1,
+    sailMode: "drift", sailBurn: 0.5, sailThrust: 0.78, solsTick: 0.95,
   };
 }
 
@@ -33,7 +34,7 @@ export function canAffordRoute(from, to, res) {
 }
 
 export function burnThrust(res, dt, boosting) {
-  const rate = (boosting ? 7.5 : 4.2) * res.burnRate;
+  const rate = (boosting ? 7.5 : 4.2) * res.burnRate * (res.sailBurn || 1);
   res.fuel = Math.max(0, res.fuel - rate * dt);
   return res.fuel > 0;
 }
@@ -48,7 +49,7 @@ export function spendScan(res) {
   return true;
 }
 export function tickResources(res, dt, sailing) {
-  if (sailing) res.sols = Math.max(0, res.sols - dt * 0.55);
+  if (sailing) res.sols = Math.max(0, res.sols - dt * (res.solsTick || 0.55));
   res.scanCharge = Math.min(res.scanMax, res.scanCharge + res.scanRegen * dt);
 }
 export function damageHull(res, amount) {

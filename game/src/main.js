@@ -13,6 +13,8 @@ import { createAudio, playThrust, playScanPing, playDiscovery, playLanding, play
 import { createInput } from "./input.js";
 import { VIEW, playRect, drawWorld, createParticles, spawnBurst, updateParticles } from "./renderer.js";
 import { drawHud } from "./hud.js";
+import { createSectors, updateSectors, enforceSectorWalls, planetReachable, sectorOf, unlockHint } from "./sectors.js";
+import { applySailMode, otherMode, SAIL_MODES } from "./routes.js";
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -33,13 +35,22 @@ function createVoyage() {
     particles: createParticles(), callouts: [],
     waypoint: null, suggestion: null,
     hint: "", hintColor: "#7ae0c3", objective: "sail east, scan, land",
-    banner: null, refitChoices: [], dockedName: "", dockCount: 0,
+    banner: null, popup: null, sectors: createSectors(), refitChoices: [], dockedName: "", dockCount: 0,
     end: null, time: 0, thrustSoundAt: 0, lastDiscovery: "",
   };
 }
 
 function announce(text) { if (statusEl) statusEl.textContent = text; }
 function banner(text, sub, color) { state.banner = { text, sub, color, life: 2.6 }; }
+function popup(title, detail, sub, color) { state.popup = { title, detail, sub, color, life: 4.2 }; }
+function checkSectorUnlocks() {
+  for (const sector of updateSectors(state.sectors, state.log, state.res)) {
+    popup(`✦ ${sector.name} OPEN`, `The Veil wall falls — ${sector.tag.toLowerCase()} worlds are reachable.`,
+      "discovery chain paid for this gate", sector.color);
+    addLogEntry(state.log, "SECTOR OPEN", sector.name, sector.tag, sector.color);
+    banner(`${sector.name} OPEN`, "new worlds on the chart — sail east", sector.color);
+  }
+}
 function callout(x, y, text, sub, color) {
   state.callouts.push({ x, y, text, sub, color, life: 1.6 });
 }
@@ -113,6 +124,13 @@ function doScan() {
 
 function landOn(planet) {
   const res = state.res;
+  if (!planetReachable(state.sectors, planet)) {
+    const sector = sectorOf(planet.x);
+    banner(`${sector.name} LOCKED`, unlockHint(sector), "#ffb340");
+    state.hint = `${sector.name} locked — ${unlockHint(sector)}`;
+    state.hintColor = "#ffb340";
+    return;
+  }
   res.sols = Math.max(0, res.sols - 4);
   state.ship.vx *= 0.25; state.ship.vy *= 0.25;
   playLanding(state.audio);
@@ -156,6 +174,10 @@ function landOn(planet) {
     `+${science} science · chain x${usedChain} · ${res.charts}/${res.chartsNeeded} worlds`, "#ffd166");
   banner(`${res.charts} / ${res.chartsNeeded} WORLDS CHARTED`,
     res.charts >= res.chartsNeeded ? "the Lantern Gate is open — fly north-east" : trait.hint, "#ffd166");
+  popup(`✦ DISCOVERY — ${planet.name.toUpperCase()}`,
+    `${trait.label}: +${science} science at chain x${usedChain}. ${trait.hint}.`,
+    `${res.charts}/${res.chartsNeeded} worlds · next route repriced`, trait.color);
+  checkSectorUnlocks();
   playDiscovery(state.audio, usedChain);
   state.waypoint = null;
   announce(`${planet.name} charted. ${res.charts} of ${res.chartsNeeded} worlds.`);
@@ -207,7 +229,7 @@ function onClick(nx, ny) {
     const cardW = 252, gap = 22, totalW = cardW * 3 + gap * 2;
     for (let i = 0; i < state.refitChoices.length; i++) {
       const x = cx - totalW / 2 + i * (cardW + gap);
-      if (px >= x && px <= x + cardW && py >= 226 && py <= 526) { pickRefit(i); return; }
+      if (px >= x && px <= x + cardW && py >= 248 && py <= 532) { pickRefit(i); return; }
     }
     return;
   }
@@ -230,6 +252,7 @@ function onClick(nx, ny) {
 function update(dt) {
   state.time += dt;
   if (state.banner) state.banner.life -= dt;
+  if (state.popup) { state.popup.life -= dt; if (state.popup.life <= 0) state.popup = null; }
   for (const c of state.callouts) c.life -= dt * 0.55;
   state.callouts = state.callouts.filter((c) => c.life > 0);
   state.particles = updateParticles(state.particles, dt);
@@ -246,6 +269,13 @@ function update(dt) {
   if (state.mode !== "play") return;
   const events = [];
   updateShip(state.ship, input, state.res, dt, events);
+  const wall = enforceSectorWalls(state.sectors, state.ship);
+  if (wall && state.time - (state.wallWarnAt || -9) > 3) {
+    state.wallWarnAt = state.time;
+    banner(`${wall.name} LOCKED`, unlockHint(wall), "#ffb340");
+    state.hint = `Veil wall — ${unlockHint(wall)}`;
+    state.hintColor = "#ffb340";
+  }
   tickResources(state.res, dt, true);
   for (const event of events) {
     if (event.type === "thrust" && state.time - state.thrustSoundAt > 0.16) {
@@ -267,10 +297,13 @@ function update(dt) {
   if (revealed) {
     const trait = TRAITS[revealed.trait];
     callout(revealed.x, revealed.y - revealed.r - 40, trait.label, trait.hint, trait.color);
+    popup(`✦ DISCOVERY — ${revealed.name.toUpperCase()}`,
+      `${trait.label} revealed. ${trait.hint} — the next route just changed.`,
+      "scan answered · route rewritten", trait.color);
     spawnBurst(state.particles, revealed.x, revealed.y, trait.color, 30, 140);
     playDiscovery(state.audio, 1);
   }
-  state.suggestion = suggestNextRoute(state.ship, state.res, PLANETS, state.charted, state.known);
+  state.suggestion = suggestNextRoute(state.ship, state.res, PLANETS, state.charted, state.known, state.sectors);
   const near = nearestPlanet(state.ship, PLANETS);
   if (state.res.charts >= state.res.chartsNeeded) {
     state.objective = "fly through the Lantern Gate";
@@ -325,6 +358,12 @@ input = createInput(canvas, {
   onScan: doScan,
   onLand: doLand,
   onMute: () => { state.hint = toggleMute(state.audio) ? "sound off" : "sound on"; },
+  onSailMode: () => {
+    const mode = applySailMode(state.res, otherMode(state.res.sailMode));
+    state.hint = `${mode.label} — ${mode.id === "fast" ? "fuel for sols" : "sols for fuel"} (Q)`;
+    state.hintColor = mode.color;
+    banner(mode.label, mode.id === "fast" ? "burns fuel, saves sols" : "burns sols, saves fuel", mode.color);
+  },
   onConfirm: () => { if (state.mode === "title" || state.mode === "end") startVoyage(); },
   onPick: pickRefit,
   onRestart: () => { if (state.mode === "end") startVoyage(); },
@@ -349,55 +388,110 @@ function applyShotPreset(name) {
     chart("brine", 60); chart("cinder", 140); chart("verdigris", 390); chart("ostra", 600);
     state.known.add("vesper"); state.known.add("nocturne");
     state.log.chain = 4; state.log.chainBest = 4;
+    state.sectors.middle = true; state.sectors.outer = true;
     state.log.entries = [
       { kind: "SCANNED", title: "Nocturne", detail: "OLD RELAY — scan range +45% ever", color: "#7ae0c3" },
       { kind: "CHARTED", title: "Ostra", detail: "+600 science  x3 chain", color: "#ffd166" },
-      { kind: "CHARTED", title: "Verdigris", detail: "+390 science  x2 chain", color: "#ffd166" },
+      { kind: "SECTOR OPEN", title: "Outer Sector", detail: "RICH · FAR — chain x3 paid the gate", color: "#ffb340" },
       { kind: "SCANNED", title: "Vesper", detail: "GLASS STORM — land: hull -14, rich", color: "#ff7a59" },
-      { kind: "CHARTED", title: "Cinder", detail: "+140 science  x1 chain", color: "#ffd166" },
     ];
     state.res.fuel = 73; state.res.hull = 86; state.res.sols = 168; state.res.scanCharge = 64;
-    state.ship.x = 1600; state.ship.y = 680;
-    state.ship.vx = 190; state.ship.vy = -70; state.ship.angle = -0.35;
+    applySailMode(state.res, "fast");
+    state.ship.x = 1580; state.ship.y = 700;
+    state.ship.vx = 210; state.ship.vy = -80; state.ship.angle = -0.36;
     state.ship.thrusting = true; state.ship.boosting = true;
-    state.camera.x = 1740; state.camera.y = 620;
+    state.camera.x = 1750; state.camera.y = 700;
     state.waypoint = planetById("nocturne");
-    state.scanner.active = true; state.scanner.ring = 150; state.scanner.targetId = "nocturne";
-    state.scanner.pulses.push({ x: 1900, y: 400, r: 72, life: 0.85, color: "#7ae0c3" });
-    state.objective = "next: Nocturne (fuel 9)";
-    state.hint = "E  SCAN · F  LAND";
-    callout(1900, 302, "OLD RELAY", "scan range +45% — route rewritten", "#7ae0c3");
+    state.scanner.active = true; state.scanner.ring = 170; state.scanner.targetId = "nocturne";
+    state.scanner.pulses.push({ x: 1900, y: 400, r: 80, life: 0.85, color: "#7ae0c3" });
+    state.objective = "next: Nocturne (relay)";
+    state.hint = "E SCAN · F LAND · Q FAST/DRIFT";
+    popup("✦ DISCOVERY — NOCTURNE", "OLD RELAY revealed. Scan range +45% forever — route rewritten.",
+      "scan answered · outer sector open", "#7ae0c3");
     spawnBurst(state.particles, 1900, 400, "#7ae0c3", 36, 150);
-    for (let i = 0; i < 26; i++) {
-      state.ship.trail.push({ x: 1600 - i * 13, y: 680 + i * 5, life: 1 - i / 30 });
-    }
-  } else if (name === "chart") {
+    for (let i = 0; i < 30; i++) state.ship.trail.push({ x: 1580 - i * 14, y: 700 + i * 6, life: 1 - i / 34 });
+  } else if (name === "outer") {
+    const chart = presetVoyage();
+    chart("brine", 60); chart("cinder", 140); chart("verdigris", 390); chart("ostra", 600); chart("nocturne", 1120);
+    state.known.add("auric"); state.known.add("emberfall"); state.known.add("halcyon");
+    state.log.chain = 5; state.log.chainBest = 5;
+    state.sectors.middle = true; state.sectors.outer = true;
+    state.log.entries = [
+      { kind: "SECTOR OPEN", title: "Outer Sector", detail: "RICH · FAR — Auric pays 420 base", color: "#ffb340" },
+      { kind: "CHARTED", title: "Nocturne", detail: "+1120 science  x4 chain", color: "#ffd166" },
+      { kind: "SCANNED", title: "Auric", detail: "CHART RUINS — science x2 here", color: "#f4a7d8" },
+      { kind: "SCANNED", title: "Emberfall", detail: "FUEL GEYSER — land: +38 fuel", color: "#ffd166" },
+    ];
+    state.res.fuel = 58; state.res.hull = 79; state.res.sols = 121; state.res.scanCharge = 92;
+    applySailMode(state.res, "drift");
+    state.ship.x = 2080; state.ship.y = 900;
+    state.ship.vx = 160; state.ship.vy = 70; state.ship.angle = 0.42;
+    state.ship.thrusting = true;
+    state.camera.x = 2220; state.camera.y = 910;
+    state.waypoint = planetById("auric");
+    state.objective = "next: Auric — ruins pay double";
+    state.hint = "OUTER RICH · drift saves fuel";
+    state.hintColor = "#ffb340";
+    popup("✦ OUTER SECTOR — RICH WORLDS", "Auric (CHART RUINS) pays 420 base, doubled, at chain x5.",
+      "farther = richer · drift lane priced below", "#ffb340");
+    for (let i = 0; i < 28; i++) state.ship.trail.push({ x: 2080 - i * 13, y: 900 - i * 6, life: 1 - i / 32 });
+  } else if (name === "scan") {
     const chart = presetVoyage();
     chart("brine", 60); chart("pale", 160);
     state.known.add("verdigris"); state.known.add("ostra");
-    state.log.chain = 3; state.log.chainBest = 3;
+    state.log.chain = 3; state.log.chainBest = 2;
+    state.sectors.middle = true; state.sectors.outer = false;
     state.log.entries = [
       { kind: "SCANNED", title: "Ostra", detail: "CHART RUINS — science x2 here", color: "#f4a7d8" },
+      { kind: "SECTOR OPEN", title: "Ember Reach", detail: "chain x2 paid the gate", color: "#ffd166" },
       { kind: "CHARTED", title: "Pale Sister", detail: "+160 science  x2 chain", color: "#ffd166" },
-      { kind: "SCANNED", title: "Verdigris", detail: "SPORE ORCHARD — scan charge refills", color: "#b8e986" },
     ];
-    state.res.fuel = 41; state.res.hull = 92; state.res.sols = 196; state.res.scanCharge = 88;
-    state.ship.x = 1080; state.ship.y = 700;
-    state.ship.vx = 120; state.ship.vy = 90; state.ship.angle = 0.65;
+    state.res.fuel = 64; state.res.hull = 92; state.res.sols = 196; state.res.scanCharge = 41;
+    applySailMode(state.res, "drift");
+    state.ship.x = 1240; state.ship.y = 760;
+    state.ship.vx = 90; state.ship.vy = -60; state.ship.angle = -0.6;
     state.ship.thrusting = true;
-    state.camera.x = 1220; state.camera.y = 800;
-    state.waypoint = planetById("verdigris");
-    state.objective = "next: Verdigris (fuel 9)";
-    state.hint = "route priced: fuel 41 in tank";
-    state.hintColor = "#ffd166";
-    for (let i = 0; i < 20; i++) state.ship.trail.push({ x: 1080 - i * 11, y: 700 - i * 8, life: 1 - i / 26 });
+    state.camera.x = 1400; state.camera.y = 700;
+    state.waypoint = planetById("ostra");
+    state.scanner.active = true; state.scanner.ring = 240; state.scanner.targetId = "ostra";
+    state.scanner.pulses.push({ x: 1390, y: 560, r: 70, life: 0.9, color: "#f4a7d8" });
+    state.objective = "scan Ostra → chain x3";
+    state.hint = "SCAN RING OUT · trait landing";
+    popup("✦ DISCOVERY — OSTRA", "CHART RUINS revealed. Science x2 here — land before docking.",
+      "scan answered · chain x3 opens the Outer Sector", "#f4a7d8");
+    spawnBurst(state.particles, 1390, 560, "#f4a7d8", 40, 160);
+    for (let i = 0; i < 24; i++) state.ship.trail.push({ x: 1240 - i * 10, y: 760 + i * 7, life: 1 - i / 28 });
+  } else if (name === "landing") {
+    const chart = presetVoyage();
+    chart("brine", 60); chart("cinder", 140); chart("verdigris", 390); chart("ostra", 900); chart("nocturne", 1120);
+    state.known.add("emberfall"); state.known.add("auric");
+    state.log.chain = 5; state.log.chainBest = 5;
+    state.sectors.middle = true; state.sectors.outer = true;
+    state.log.entries = [
+      { kind: "CHARTED", title: "Nocturne", detail: "+1120 science  x4 chain", color: "#ffd166" },
+      { kind: "SCANNED", title: "Emberfall", detail: "FUEL GEYSER — land: +38 fuel", color: "#ffd166" },
+      { kind: "CHARTED", title: "Ostra", detail: "+900 science  x3 chain", color: "#ffd166" },
+    ];
+    state.res.fuel = 47; state.res.hull = 83; state.res.sols = 104; state.res.scanCharge = 77;
+    applySailMode(state.res, "fast");
+    state.ship.x = 1985; state.ship.y = 470;
+    state.ship.vx = 60; state.ship.vy = 40; state.ship.angle = 0.5;
+    state.ship.thrusting = true; state.ship.braking = true;
+    state.camera.x = 2050; state.camera.y = 560;
+    state.waypoint = planetById("emberfall");
+    state.objective = "land Emberfall (geyser)";
+    state.hint = "F LAND · chain x5 pays next";
+    popup("✦ NOCTURNE CHARTED — +1120", "OLD RELAY aboard: every scan now reaches 45% farther.",
+      "5/8 worlds · chain x5 · Gate needs 3 more", "#ffd166");
+    spawnBurst(state.particles, 1900, 400, "#ffd166", 52, 190);
+    for (let i = 0; i < 22; i++) state.ship.trail.push({ x: 1985 - i * 9, y: 470 - i * 6, life: 1 - i / 26 });
   } else if (name === "refit") {
     const chart = presetVoyage();
     chart("brine", 60); chart("cinder", 140); chart("pale", 240); chart("verdigris", 520);
+    state.sectors.middle = true;
     state.log.entries = [
       { kind: "DOCKED", title: "Kite Station", detail: "+46 fuel, hull patched, -6 sols", color: "#7ae0c3" },
       { kind: "CHARTED", title: "Verdigris", detail: "+520 science  x4 chain", color: "#ffd166" },
-      { kind: "CHAIN LOST", title: "docked at Kite Station", detail: "multiplier back to x1", color: "#ff7a59" },
     ];
     state.res.fuel = 96; state.res.hull = 100; state.res.sols = 141;
     state.ship.x = 1620; state.ship.y = 800; state.ship.angle = -0.2;
@@ -412,10 +506,10 @@ function applyShotPreset(name) {
     chart("brine", 60); chart("cinder", 140); chart("verdigris", 390); chart("ostra", 600);
     chart("nocturne", 1120); chart("mothlight", 780); chart("emberfall", 960); chart("auric", 1680);
     state.log.chainBest = 5;
+    state.sectors.middle = true; state.sectors.outer = true;
     state.log.entries = [
       { kind: "CHARTED", title: "Auric", detail: "+1680 science  x4 chain", color: "#ffd166" },
       { kind: "CHARTED", title: "Emberfall", detail: "+960 science  x3 chain", color: "#ffd166" },
-      { kind: "SCANNED", title: "Nocturne", detail: "OLD RELAY — scan range +45% ever", color: "#7ae0c3" },
     ];
     state.res.fuel = 34; state.res.hull = 71; state.res.sols = 52;
     state.ship.x = 2380; state.ship.y = 380; state.ship.angle = -0.5; state.ship.thrusting = true;
