@@ -50,19 +50,30 @@ export const WORLDS = [
 ];
 
 const FIND_KINDS = [
-  ["Singing Reef", "a reef that hums in the ship's hull"],
-  ["Glass Orchard", "fruit of frozen light, still ripening"],
-  ["Old Beacon", "a beacon older than the chart itself"],
-  ["Salt Cathedral", "arches of salt over a silent sea"],
-  ["Ember Well", "a well of slow fire, warm for a hundred sols"],
-  ["Tide Engine", "machines that breathe with the moons"],
-  ["Paper Forest", "trees that shed maps instead of leaves"],
-  ["Mirror Lake", "water that shows last night's sky"],
-  ["Bone Arch", "the rib of something that swam between stars"],
-  ["Lantern Field", "a thousand small lights, none of them lit by hands"],
-  ["Echo Canyon", "every shout returns as a different word"],
-  ["Velvet Storm", "a storm you can sail through, slowly"],
+  ["Singing Reef", "a reef humming in the hull"],
+  ["Glass Orchard", "frozen-light fruit, ripening"],
+  ["Old Beacon", "a beacon older than charts"],
+  ["Salt Cathedral", "salt arches, silent sea"],
+  ["Ember Well", "a well of slow fire"],
+  ["Tide Engine", "machines breathing with moons"],
+  ["Paper Forest", "trees shedding maps"],
+  ["Mirror Lake", "water showing last night's sky"],
+  ["Bone Arch", "rib of a star-swimming giant"],
+  ["Lantern Field", "a thousand unlit lights"],
+  ["Echo Canyon", "shouts returning as new words"],
+  ["Velvet Storm", "a storm slow enough to sail"],
 ];
+
+// Every find gets its own field note: kind phrase + one of 13 middle
+// clauses + one of 10 closing clauses. The (middle, closing) pair is
+// unique for all 125 finds (13 x 10 = 130 pairs), so no two notes repeat.
+const NOTE_MID = ["salt on the wind", "amber dust below", "a note in the keel",
+  "charts disagree", "the crew fell quiet", "warm rain falling", "old footprints",
+  "a smell of cedar", "sideways tides", "bells underneath", "noon light bending",
+  "moss on the struts", "channel static"];
+const NOTE_END = ["marked in amber", "logged twice over", "worth the detour",
+  "photographed only", "night-watch named", "sealed in the log",
+  "priced into routes", "left as found", "sung about since", "circled in ink"];
 
 // 125 finds: the 12 great worlds carry 5 each (60), minor worlds share 65.
 export const DISCOVERIES = (() => {
@@ -70,7 +81,9 @@ export const DISCOVERIES = (() => {
   let n = 0;
   const add = (world, count, wi = 0) => {
     for (let k = 0; k < count; k++) {
-      const [kind, note] = FIND_KINDS[(wi * 7 + k * 5) % FIND_KINDS.length];
+      const [kind, phrase] = FIND_KINDS[(wi * 7 + k * 5) % FIND_KINDS.length];
+      const mid = n % 13;
+      const note = `${phrase} — ${NOTE_MID[mid]}, ${NOTE_END[(Math.floor(n / 13) + mid * 7) % 10]}.`;
       finds.push({
         id: `find-${n}`, worldId: world.id, worldName: world.name,
         name: `${world.name} ${kind}`, note,

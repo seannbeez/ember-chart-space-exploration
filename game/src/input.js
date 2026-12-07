@@ -1,6 +1,6 @@
 // input.js — keyboard and mouse. WASD/arrows thrust, Shift boosts, Space
-// brakes, E scans, F lands or docks, 1-3 pick a refit, M mutes, click sets a
-// course waypoint (or scans a clicked world in range).
+// brakes, E scans, F lands or docks, Q sail mode, Z chart zoom, 1-3 pick a
+// refit, M mutes, click sets a course waypoint (or scans a clicked world).
 
 export function createInput(canvas, hooks) {
   const input = {
@@ -19,6 +19,7 @@ export function createInput(canvas, hooks) {
     if (e.code === "KeyF" && !e.repeat) hooks.onLand();
     if (e.code === "KeyM" && !e.repeat) hooks.onMute();
     if (e.code === "KeyQ" && !e.repeat && hooks.onSailMode) hooks.onSailMode();
+    if (e.code === "KeyZ" && !e.repeat && hooks.onZoom) hooks.onZoom();
     if (e.code === "Enter" && !e.repeat) hooks.onConfirm();
     if (e.code === "Digit1") hooks.onPick(0);
     if (e.code === "Digit2") hooks.onPick(1);

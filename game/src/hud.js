@@ -1,7 +1,8 @@
 // hud.js — chart-table HUD, every label at least 20px so screenshots stay
 // legible shrunk. Top: giant resource strip. Left: contract, sectors, sail.
-// Right: target prices + discovery log. Play field carries the computed
-// best-route banner, discovery popup and catalogue footer line.
+// Right: target prices, discovery log, landing window. Play field carries
+// the computed best-route banner and catalogue footer; the discovery toast
+// docks bottom-left so ship, target world and route stay visible together.
 
 import { VIEW, roundRect } from "./renderer.js";
 import { TRAITS } from "./planets.js";
@@ -54,37 +55,50 @@ function drawSuggestionBanner(ctx, state) {
 }
 
 function drawFooterLine(ctx, state) {
-  const cx = VIEW.left + (VIEW.w - VIEW.left - VIEW.right) / 2;
   const y = VIEW.h - VIEW.bottom - 14;
   ctx.save();
   ctx.font = "900 21px Georgia, serif";
   const text = `${footerLine()} · chain x${state.log.chain}`;
   const w = ctx.measureText(text).width + 36;
-  panel(ctx, cx - w / 2, y - 28, w, 40, "rgba(255,209,102,0.55)");
-  ctx.textAlign = "center"; ctx.fillStyle = PAPER;
-  ctx.fillText(text, cx, y);
+  panel(ctx, VIEW.left + 12, y - 28, w, 40, "rgba(255,209,102,0.55)");
+  ctx.textAlign = "left"; ctx.fillStyle = PAPER;
+  ctx.fillText(text, VIEW.left + 30, y);
   ctx.restore();
 }
 
+// Discovery toast, docked bottom-left of the play field: it never covers
+// the ship, the target world or the priced route between them.
 function drawPopup(ctx, popup) {
-  const cx = VIEW.left + (VIEW.w - VIEW.left - VIEW.right) / 2;
-  const w = Math.min(680, VIEW.w - VIEW.left - VIEW.right - 16);
-  const x = cx - w / 2, y = VIEW.top + 60;
+  const w = 430, h = 112;
+  const x = VIEW.left + 12, y = VIEW.h - VIEW.bottom - 158;
   ctx.save();
   ctx.globalAlpha = Math.min(1, popup.life);
-  panel(ctx, x, y, w, 104, popup.color || GOLD);
-  ctx.textAlign = "center";
-  ctx.fillStyle = popup.color || GOLD; ctx.font = "900 29px Georgia, serif";
-  ctx.fillText(popup.title, cx, y + 38);
-  ctx.fillStyle = PAPER; ctx.font = "700 21px Georgia, serif";
-  ctx.fillText(popup.detail, cx, y + 68);
+  panel(ctx, x, y, w, h, popup.color || GOLD);
+  ctx.textAlign = "left";
+  ctx.fillStyle = popup.color || GOLD; ctx.font = "900 26px Georgia, serif";
+  ctx.fillText(popup.title, x + 18, y + 30);
+  ctx.fillStyle = PAPER; ctx.font = "700 20px Georgia, serif";
+  const lines = wrapLines(ctx, popup.detail, w - 36).slice(0, 2);
+  lines.forEach((line, i) => ctx.fillText(line, x + 18, y + 56 + i * 24));
   ctx.fillStyle = SKY; ctx.font = "800 20px Georgia, serif";
-  ctx.fillText(popup.sub || "", cx, y + 94);
+  ctx.fillText(popup.sub || "", x + 18, y + h - 8);
   ctx.restore();
+}
+
+function wrapLines(ctx, text, maxWidth) {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const test = line ? `${line} ${word}` : word;
+    if (ctx.measureText(test).width > maxWidth && line) { lines.push(line); line = word; }
+    else line = test;
+  }
+  if (line) lines.push(line);
+  return lines;
 }
 
 function panel(ctx, x, y, w, h, stroke) {
-  ctx.fillStyle = "rgba(10,30,40,0.94)";
+  ctx.fillStyle = "rgba(6,20,28,0.96)";
   roundRect(ctx, x, y, w, h, 12); ctx.fill();
   ctx.strokeStyle = stroke || "rgba(255,209,102,0.55)"; ctx.lineWidth = 2; ctx.stroke();
 }
@@ -181,43 +195,57 @@ function drawLogRail(ctx, state) {
   panel(ctx, x0, VIEW.top + 6, VIEW.right - 16, VIEW.h - VIEW.top - VIEW.bottom - 12);
   const target = state.waypoint && state.waypoint.science !== undefined
     ? state.waypoint : (state.suggestion && state.suggestion.planet);
-  let y = VIEW.top + 40;
+  let y = VIEW.top + 32;
   ctx.textAlign = "left";
   ctx.fillStyle = GOLD; ctx.font = "900 21px Georgia, serif";
-  ctx.fillText("TARGET", x0 + 16, y); y += 38;
+  ctx.fillText("TARGET", x0 + 16, y); y += 34;
   if (target) {
     const opts = routeOptions(state.ship, target, state.res);
     const trait = TRAITS[target.trait];
     ctx.fillStyle = PAPER; ctx.font = "900 34px Georgia, serif";
-    ctx.fillText(target.name.toUpperCase(), x0 + 16, y); y += 30;
+    ctx.fillText(target.name.toUpperCase(), x0 + 16, y); y += 28;
     ctx.fillStyle = state.known.has(target.id) ? trait.color : SKY;
     ctx.font = "800 20px Georgia, serif";
-    ctx.fillText(state.known.has(target.id) ? trait.label : `unscanned · ${target.science} science`, x0 + 16, y); y += 34;
+    ctx.fillText(state.known.has(target.id) ? trait.label : `unscanned · ${target.science} science`, x0 + 16, y); y += 32;
     for (const opt of [opts.fast, opts.drift]) {
       const active = state.res.sailMode === opt.mode;
       ctx.fillStyle = active ? "rgba(255,179,64,0.92)" : "rgba(255,246,218,0.10)";
       roundRect(ctx, x0 + 14, y - 26, VIEW.right - 44, 42, 9); ctx.fill();
       ctx.fillStyle = active ? INK : PAPER; ctx.font = "900 21px Georgia, serif";
       ctx.fillText(`${opt.mode === "fast" ? "⚡FAST" : "DRIFT"} ${opt.fuel} fuel · ${opt.sols} sols`, x0 + 26, y + 2);
-      y += 52;
+      y += 48;
     }
     ctx.fillStyle = SKY; ctx.font = "700 20px Georgia, serif";
-    ctx.fillText(`arrival fuel ${opts[state.res.sailMode].arrivalFuel}`, x0 + 16, y); y += 36;
+    ctx.fillText(`arrival fuel ${opts[state.res.sailMode].arrivalFuel}`, x0 + 16, y); y += 34;
   }
   ctx.fillStyle = GOLD; ctx.font = "900 24px Georgia, serif";
   ctx.fillText("DISCOVERY LOG", x0 + 16, y);
   ctx.strokeStyle = "rgba(255,209,102,0.5)"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(x0 + 16, y + 10); ctx.lineTo(x0 + VIEW.right - 32, y + 10); ctx.stroke();
-  y += 42;
+  y += 40;
   for (const entry of state.log.entries.slice(0, 3)) {
-    if (y > VIEW.h - VIEW.bottom - 150) break;
+    if (y > VIEW.h - VIEW.bottom - 228) break;
     ctx.fillStyle = entry.color; ctx.font = "900 20px Georgia, serif";
     ctx.fillText(`${entry.kind} · ${entry.title}`, x0 + 16, y);
     ctx.fillStyle = "#cfe8ef"; ctx.font = "700 20px Georgia, serif";
     const used = wrapText(ctx, entry.detail, x0 + 16, y + 26, VIEW.right - 52, 24);
     y += 34 + used * 24;
   }
+  // landing window: live distance, brake limit and survey state, filling
+  // the rail between the log and the next-move card with real numbers
   const oy = VIEW.h - VIEW.bottom - 84;
+  const ly = oy - 82;
+  ctx.strokeStyle = "rgba(255,209,102,0.5)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x0 + 16, ly - 24); ctx.lineTo(x0 + VIEW.right - 32, ly - 24); ctx.stroke();
+  ctx.fillStyle = GOLD; ctx.font = "900 20px Georgia, serif";
+  ctx.fillText("LANDING WINDOW", x0 + 16, ly);
+  ctx.fillStyle = PAPER; ctx.font = "700 20px Georgia, serif";
+  if (target) {
+    const dist = Math.round(Math.hypot(target.x - state.ship.x, target.y - state.ship.y));
+    ctx.fillText(`${dist} to ${target.name} · F under 215`, x0 + 16, ly + 26);
+  }
+  ctx.fillStyle = SKY;
+  ctx.fillText(`scan charge ${Math.round(state.res.scanCharge)} · known ${state.known.size}/12`, x0 + 16, ly + 52);
   ctx.fillStyle = "rgba(255,179,64,0.16)";
   roundRect(ctx, x0 + 12, oy, VIEW.right - 40, 70, 10); ctx.fill();
   ctx.fillStyle = GOLD; ctx.font = "900 20px Georgia, serif";
@@ -231,7 +259,7 @@ function drawBottomBar(ctx, state) {
   ctx.textAlign = "left";
   const keys = [
     ["WASD", "thrust"], ["Q", "sail"], ["E", "scan"], ["F", "land"],
-    ["T", "atlas"], ["C", "codex"], ["R", "report"], ["M", state.audio.muted ? "unmute" : "mute"],
+    ["T", "atlas"], ["C", "codex"], ["R", "report"], ["Z", "zoom"], ["M", state.audio.muted ? "unmute" : "mute"],
   ];
   let x = 22;
   const by = VIEW.h - VIEW.bottom + 42;
@@ -260,13 +288,13 @@ function drawBanner(ctx, banner) {
   ctx.font = "900 52px Georgia, serif";
   ctx.lineWidth = 9; ctx.strokeStyle = "rgba(8,22,29,0.92)";
   const cx = VIEW.left + (VIEW.w - VIEW.left - VIEW.right) / 2;
-  ctx.strokeText(banner.text, cx, 330);
+  ctx.strokeText(banner.text, cx, 242);
   ctx.fillStyle = banner.color || GOLD;
-  ctx.fillText(banner.text, cx, 330);
+  ctx.fillText(banner.text, cx, 242);
   if (banner.sub) {
     ctx.font = "800 22px Georgia, serif";
-    ctx.lineWidth = 6; ctx.strokeText(banner.sub, cx, 366);
-    ctx.fillStyle = PAPER; ctx.fillText(banner.sub, cx, 366);
+    ctx.lineWidth = 6; ctx.strokeText(banner.sub, cx, 278);
+    ctx.fillStyle = PAPER; ctx.fillText(banner.sub, cx, 278);
   }
   ctx.restore();
 }

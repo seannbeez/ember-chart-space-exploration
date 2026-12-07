@@ -11,7 +11,7 @@ import { createScanner, startScan, updateScanner, suggestNextRoute, scanHint, no
 import { refitChoices, dockAtStation, applyRefit } from "./refit.js";
 import { createAudio, playThrust, playScanPing, playDiscovery, playLanding, playScrape, playRefit, playWin, playLose, toggleMute } from "./audio.js";
 import { createInput } from "./input.js";
-import { VIEW, playRect, drawWorld, createParticles, spawnBurst, updateParticles } from "./renderer.js";
+import { VIEW, CHART_ZOOM, playRect, drawWorld, createParticles, spawnBurst, updateParticles } from "./renderer.js";
 import { drawHud } from "./hud.js";
 import { drawPage } from "./pages.js";
 import { createSectors, updateSectors, enforceSectorWalls, planetReachable, sectorOf, unlockHint } from "./sectors.js";
@@ -32,7 +32,7 @@ function createVoyage() {
     scanner: createScanner(),
     audio: createAudio(),
     known: new Set(), charted: new Set(), takenRefits: new Set(),
-    camera: { x: HOME.x + 240, y: HOME.y - 60 },
+    camera: { x: HOME.x + 240, y: HOME.y - 60, zoom: 1 },
     particles: createParticles(), callouts: [],
     waypoint: null, suggestion: null,
     hint: "", hintColor: "#7ae0c3", objective: "sail east, scan, land",
@@ -237,8 +237,9 @@ function onClick(nx, ny) {
   }
   const rect = playRect();
   if (px < rect.x || px > rect.x + rect.w || py < rect.y || py > rect.y + rect.h) return;
-  const worldX = state.camera.x + (px - (rect.x + rect.w / 2));
-  const worldY = state.camera.y + (py - (rect.y + rect.h / 2));
+  const zoom = state.camera.zoom || 1;
+  const worldX = state.camera.x + (px - (rect.x + rect.w / 2)) / zoom;
+  const worldY = state.camera.y + (py - (rect.y + rect.h / 2)) / zoom;
   const clicked = PLANETS.find((p) => Math.hypot(p.x - worldX, p.y - worldY) < p.r + 26);
   if (clicked) {
     state.waypoint = clicked;
@@ -361,6 +362,12 @@ input = createInput(canvas, {
   onScan: doScan,
   onLand: doLand,
   onMute: () => { state.hint = toggleMute(state.audio) ? "sound off" : "sound on"; },
+  onZoom: () => {
+    state.camera.zoom = state.camera.zoom < 1 ? 1 : CHART_ZOOM;
+    state.hint = state.camera.zoom < 1 ? "chart zoom — five worlds in frame (Z)" : "sailing view (Z)";
+    state.hintColor = "#9fd8ff";
+    announce(state.hint);
+  },
   onSailMode: () => {
     const mode = applySailMode(state.res, otherMode(state.res.sailMode));
     state.hint = `${mode.label} — ${mode.id === "fast" ? "fuel for sols" : "sols for fuel"} (Q)`;
@@ -401,26 +408,27 @@ function applyShotPreset(name) {
     state.log.chain = 4; state.log.chainBest = 4;
     state.sectors.middle = true; state.sectors.outer = true;
     state.log.entries = [
-      { kind: "SCANNED", title: "Nocturne", detail: "OLD RELAY — scan range +45% ever", color: "#7ae0c3" },
+      { kind: "SCANNED", title: "Nocturne", detail: "OLD RELAY — scan +45% ever", color: "#7ae0c3" },
       { kind: "CHARTED", title: "Ostra", detail: "+600 science  x3 chain", color: "#ffd166" },
       { kind: "SECTOR OPEN", title: "Outer Sector", detail: "RICH · FAR — chain x3 paid the gate", color: "#ffb340" },
       { kind: "SCANNED", title: "Vesper", detail: "GLASS STORM — land: hull -14, rich", color: "#ff7a59" },
     ];
     state.res.fuel = 73; state.res.hull = 86; state.res.sols = 168; state.res.scanCharge = 64;
     applySailMode(state.res, "fast");
-    state.ship.x = 1580; state.ship.y = 700;
-    state.ship.vx = 210; state.ship.vy = -80; state.ship.angle = -0.36;
+    // chart zoom frames five whole worlds at once: Ostra, ringed Nocturne,
+    // Mothlight, Emberfall and Kite Station, ship sailing the priced route
+    state.ship.x = 1720; state.ship.y = 660;
+    state.ship.vx = 130; state.ship.vy = -190; state.ship.angle = -0.97;
     state.ship.thrusting = true; state.ship.boosting = true;
-    state.camera.x = 1750; state.camera.y = 700;
+    state.camera.x = 1880; state.camera.y = 700; state.camera.zoom = CHART_ZOOM;
     state.waypoint = planetById("nocturne");
-    state.scanner.active = true; state.scanner.ring = 170; state.scanner.targetId = "nocturne";
     state.scanner.pulses.push({ x: 1900, y: 400, r: 80, life: 0.85, color: "#7ae0c3" });
     state.objective = "next: Nocturne (relay)";
-    state.hint = "E SCAN · F LAND · Q FAST/DRIFT";
+    state.hint = "E SCAN · F LAND · Q FAST/DRIFT · Z ZOOM";
     popup("✦ DISCOVERY — NOCTURNE", "OLD RELAY revealed. Scan range +45% forever — route rewritten.",
       "scan answered · outer sector open", "#7ae0c3");
     spawnBurst(state.particles, 1900, 400, "#7ae0c3", 36, 150);
-    for (let i = 0; i < 30; i++) state.ship.trail.push({ x: 1580 - i * 14, y: 700 + i * 6, life: 1 - i / 34 });
+    for (let i = 0; i < 30; i++) state.ship.trail.push({ x: 1720 - i * 7, y: 660 + i * 10, life: 1 - i / 34 });
   } else if (name === "outer") {
     const chart = presetVoyage();
     chart("brine", 60); chart("cinder", 140); chart("verdigris", 390); chart("ostra", 600); chart("nocturne", 1120);

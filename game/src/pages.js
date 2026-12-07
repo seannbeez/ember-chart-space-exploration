@@ -14,9 +14,9 @@ const TEAL = "#7ae0c3", CORAL = "#ff7a59", SKY = "#9fd8ff";
 
 function pageFrame(ctx, title, subtitle) {
   ctx.save();
-  ctx.fillStyle = "rgba(6,18,24,0.88)";
+  ctx.fillStyle = "rgba(2,8,12,0.95)";
   ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  ctx.fillStyle = "rgba(10,30,40,0.98)";
+  ctx.fillStyle = "rgba(5,17,24,0.99)";
   roundRect(ctx, 36, 30, VIEW.w - 72, VIEW.h - 60, 16); ctx.fill();
   ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.stroke();
   ctx.textAlign = "left";
@@ -36,7 +36,7 @@ function pageFrame(ctx, title, subtitle) {
 
 function rowBand(ctx, x, y, w, i) {
   if (i % 2 === 0) {
-    ctx.fillStyle = "rgba(255,246,218,0.07)";
+    ctx.fillStyle = "rgba(255,246,218,0.05)";
     roundRect(ctx, x - 10, y - 26, w + 20, 38, 8); ctx.fill();
   }
 }
@@ -63,6 +63,26 @@ export function drawAtlas(ctx, state) {
     ctx.font = "800 20px Georgia, serif";
     ctx.fillText(stateText, cols[4], ry);
     ry += 40;
+  });
+  // summary strip, computed from the same priced rows above
+  const open = rows.filter(({ p }) => !state.charted.has(p.id));
+  const bestValue = open[0];
+  const cheapest = [...open].sort((a, b) => a.opts.drift.fuel - b.opts.drift.fuel)[0];
+  const richest = [...open].sort((a, b) => b.p.science - a.p.science)[0];
+  const cards = [
+    ["BEST VALUE", bestValue ? `${bestValue.p.name} · ${bestValue.p.science} sci / ${bestValue.opts.drift.fuel} drift fuel` : "chart complete"],
+    ["CHEAPEST DRIFT", cheapest ? `${cheapest.p.name} · ${cheapest.opts.drift.fuel} fuel · ${cheapest.opts.drift.sols} sols` : "chart complete"],
+    ["RICHEST LEFT", richest ? `${richest.p.name} · ${richest.p.science} science` : "chart complete"],
+  ];
+  const cardW = (w - 24) / 3;
+  cards.forEach(([head, body], i) => {
+    const cx0 = x + i * (cardW + 12);
+    ctx.fillStyle = "rgba(255,179,64,0.13)";
+    roundRect(ctx, cx0, ry, cardW, 46, 10); ctx.fill();
+    ctx.fillStyle = AMBER; ctx.font = "900 20px Georgia, serif";
+    ctx.fillText(head, cx0 + 14, ry + 21);
+    ctx.fillStyle = PAPER; ctx.font = "700 20px Georgia, serif";
+    ctx.fillText(body, cx0 + 14, ry + 42);
   });
   ctx.restore();
 }
@@ -91,7 +111,7 @@ export function drawCodex(ctx, state) {
       ctx.fillStyle = st === "revealed" ? GOLD : PAPER;
       ctx.fillText(find.name, x, ry);
       ctx.fillStyle = SKY; ctx.font = "700 20px Georgia, serif";
-      ctx.fillText(find.note, x + 470, ry);
+      ctx.fillText(find.note, x + 380, ry);
       ctx.fillStyle = TEAL; ctx.font = "900 22px Georgia, serif"; ctx.textAlign = "right";
       ctx.fillText(`${find.science}`, x + w, ry); ctx.textAlign = "left";
     }
@@ -99,6 +119,15 @@ export function drawCodex(ctx, state) {
   });
   ctx.fillStyle = PAPER; ctx.font = "700 21px Georgia, serif";
   ctx.fillText(`Scan a great world to reveal its five finds. ${counts.total - counts.revealed} still wait in the dark.`, x, ry + 14);
+  // reveal progress: teal revealed, amber rumoured, dark still locked
+  const barY = ry + 30;
+  ctx.fillStyle = "rgba(255,246,218,0.14)";
+  roundRect(ctx, x, barY, w, 16, 8); ctx.fill();
+  ctx.fillStyle = TEAL;
+  roundRect(ctx, x, barY, Math.max(16, w * counts.revealed / counts.total), 16, 8); ctx.fill();
+  ctx.fillStyle = AMBER;
+  const rumX = x + w * counts.revealed / counts.total;
+  roundRect(ctx, rumX, barY, Math.max(0, w * counts.rumoured / counts.total), 16, 8); ctx.fill();
   ctx.restore();
 }
 
@@ -132,6 +161,23 @@ export function drawReport(ctx, state) {
   ctx.fillStyle = TEAL; ctx.font = "800 22px Georgia, serif";
   ctx.fillText(won ? "The Lantern Gate is open — fly north-east to finish the voyage."
     : `Next: ${state.objective || "sail east, scan, land"}`, x, ry + 22);
+  // lower half: recent log beside live catalogue counts, no dead panel
+  const colY = ry + 64;
+  ctx.fillStyle = GOLD; ctx.font = "900 21px Georgia, serif";
+  ctx.fillText("RECENT LOG", x, colY);
+  ctx.fillText("CATALOGUE", x + 600, colY);
+  ctx.font = "700 20px Georgia, serif";
+  state.log.entries.slice(0, 3).forEach((entry, i) => {
+    ctx.fillStyle = entry.color;
+    ctx.fillText(`${entry.kind} · ${entry.title}`, x, colY + 32 + i * 30);
+  });
+  const catLines = [
+    `${stats.systems} systems · ${stats.worlds} worlds · ${stats.discoveries} finds`,
+    `${counts.revealed} revealed · ${counts.rumoured} rumoured · ${counts.locked} locked`,
+    `${state.known.size} of ${stats.greatWorlds} great worlds scanned`,
+  ];
+  ctx.fillStyle = PAPER;
+  catLines.forEach((line, i) => ctx.fillText(line, x + 600, colY + 32 + i * 30));
   ctx.restore();
 }
 
