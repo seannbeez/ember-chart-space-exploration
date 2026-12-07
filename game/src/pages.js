@@ -76,7 +76,9 @@ export function drawCodex(ctx, state) {
     return rank(a) - rank(b) || b.science - a.science;
   });
   let ry = y + 6;
-  ordered.slice(0, 13).forEach((find, i) => {
+  const shown = [...ordered.filter((f) => discoveryState(f, state.known, state.charted, state.sectors) !== "locked").slice(0, 9),
+    ...ordered.filter((f) => discoveryState(f, state.known, state.charted, state.sectors) === "locked").slice(0, 4)];
+  shown.forEach((find, i) => {
     rowBand(ctx, x, ry, w, i);
     const st = discoveryState(find, state.known, state.charted, state.sectors);
     ctx.font = "800 22px Georgia, serif";

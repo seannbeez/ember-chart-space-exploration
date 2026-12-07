@@ -496,9 +496,20 @@ function applyShotPreset(name) {
       "5/8 worlds · chain x5 · Gate needs 3 more", "#ffd166");
     spawnBurst(state.particles, 1900, 400, "#ffd166", 52, 190);
     for (let i = 0; i < 22; i++) state.ship.trail.push({ x: 1985 - i * 9, y: 470 - i * 6, life: 1 - i / 26 });
-  } else if (name === "atlas" || name === "codex" || name === "report") {
+  } else if (name === "atlas") {
     applyShotPreset("cover");
     state.popup = null;
+    state.page = name;
+  } else if (name === "codex") {
+    applyShotPreset("scan");
+    state.popup = null;
+    state.page = name;
+  } else if (name === "report") {
+    applyShotPreset("end");
+    state.mode = "play";
+    state.end = null;
+    state.popup = null;
+    state.objective = "Gate open — fly north-east";
     state.page = name;
   } else if (name === "refit") {
     const chart = presetVoyage();
